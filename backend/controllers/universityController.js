@@ -1,5 +1,6 @@
 const University = require('../models/University');
 const asyncHandler = require('../utils/asyncHandler');
+const { buildSafeSearchRegex } = require('../utils/security');
 
 /**
  * @desc    Get all universities (Role-isolated)
@@ -21,8 +22,10 @@ const getUniversities = asyncHandler(async (req, res) => {
 
   // Search by name or code
   if (req.query.search) {
-    const searchRegex = new RegExp(req.query.search.trim(), 'i');
-    query.$or = [{ name: searchRegex }, { code: searchRegex }, { location: searchRegex }];
+    const searchRegex = buildSafeSearchRegex(req.query.search);
+    if (searchRegex) {
+      query.$or = [{ name: searchRegex }, { code: searchRegex }, { location: searchRegex }];
+    }
   }
 
   const universities = await University.find(query).sort({ name: 1 });

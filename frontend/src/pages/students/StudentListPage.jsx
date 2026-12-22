@@ -31,6 +31,7 @@ import {
   Layers,
   History,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 
 /**
@@ -101,6 +102,15 @@ const StudentRowActionMenu = memo(function StudentRowActionMenu({
             onClick={(e) => e.stopPropagation()}
             className="w-48 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl animate-fade-in text-xs font-medium text-slate-700"
           >
+            <Link
+              to={`/student360/students/${student._id}`}
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-brand-50 hover:text-brand-900 transition font-semibold text-brand-800"
+            >
+              <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
+              <span>Student 360° Profile</span>
+            </Link>
+
             <Link
               to={`/students/${student._id}/attendance`}
               onClick={() => setOpen(false)}
@@ -271,9 +281,10 @@ export default function StudentListPage() {
     setDeactivateReason('');
     setHasPendingOfflineRecords(false);
 
-    if (user?._id) {
+    const uid = user?.id || user?._id;
+    if (uid) {
       try {
-        const pending = await attendanceDB.getAllPendingRecords(user._id);
+        const pending = await attendanceDB.getAllPendingRecords(uid);
         const hasPending = pending.some((r) => r.studentId === student._id);
         setHasPendingOfflineRecords(hasPending);
       } catch (err) {
@@ -673,6 +684,13 @@ export default function StudentListPage() {
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        <Link
+                          to={`/student360/students/${student._id}`}
+                          className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50 transition-colors"
+                          title="Open Student 360° Profile"
+                        >
+                          <Sparkles className="h-4 w-4" />
+                        </Link>
                         <Link
                           to={`/students/${student._id}/attendance`}
                           className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-100 transition-colors"
@@ -1173,20 +1191,22 @@ export default function StudentListPage() {
         </div>
       )}
 
-      {/* 6-Step Guided Excel Import Modal */}
-      <StudentImportModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        universities={universities}
-        sections={sections}
-        initialUniversity={universityFilter || universities[0]?._id || ''}
-        initialSection={sectionFilter || sections[0]?._id || ''}
-        onImportSuccess={() => {
-          fetchData();
-          setSuccess('Student roster updated from Excel import');
-          setTimeout(() => setSuccess(''), 4000);
-        }}
-      />
+      {/* 5-Step Guided Excel Import Modal */}
+      {isImportOpen && (
+        <StudentImportModal
+          isOpen={isImportOpen}
+          onClose={() => setIsImportOpen(false)}
+          universities={universities}
+          sections={sections}
+          initialUniversity={universityFilter || universities[0]?._id || ''}
+          initialSection={sectionFilter || sections[0]?._id || ''}
+          onImportSuccess={() => {
+            fetchData();
+            setSuccess('Student roster updated from Excel import');
+            setTimeout(() => setSuccess(''), 4000);
+          }}
+        />
+      )}
     </div>
   );
 }

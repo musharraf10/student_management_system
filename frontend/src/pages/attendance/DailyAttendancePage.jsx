@@ -387,7 +387,11 @@ export default function DailyAttendancePage() {
   const [sections, setSections] = useState([]);
   const [selectedSectionId, setSelectedSectionId] = useState('');
   const [selectedDate, setSelectedDate] = useState(() => {
-    return new Date().toISOString().split('T')[0];
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   });
 
   // Sheet State
@@ -711,15 +715,40 @@ export default function DailyAttendancePage() {
     }
   };
 
-  // 5. Update remarks
+  // 5. Update remarks (also persists to IndexedDB when record is already marked)
   const handleRemarksChange = (studentId, remarks) => {
-    setRecordsMap((prev) => ({
-      ...prev,
-      [studentId]: {
-        ...prev[studentId],
-        remarks,
-      },
-    }));
+    setRecordsMap((prev) => {
+      const current = prev[studentId] || {};
+      const next = {
+        ...prev,
+        [studentId]: {
+          ...current,
+          remarks,
+        },
+      };
+      const uid = user?.id || user?._id;
+      if (uid && current.status && current.status !== 'pending') {
+        const studentObj = students.find((s) => s._id === studentId);
+        const targetSec = sections.find((s) => s._id === selectedSectionId);
+        const uniId = targetSec?.university?._id || targetSec?.university || '';
+        attendanceDB
+          .saveLocalRecord({
+            userId: uid,
+            universityId: uniId,
+            sectionId: selectedSectionId,
+            date: selectedDate,
+            dayType,
+            holidayReason,
+            studentId,
+            studentName: studentObj?.name || '',
+            rollNumber: studentObj?.rollNumber || '',
+            status: current.status,
+            remarks,
+          })
+          .catch(() => {});
+      }
+      return next;
+    });
   };
 
   // 6. Compute live counters & client-side filtered students
@@ -2068,6 +2097,7 @@ export default function DailyAttendancePage() {
                   className="mt-1 block w-full rounded-lg border border-brand-200 bg-white py-2 px-3 text-xs text-brand-900 focus:border-brand-600 focus:outline-none"
                 >
                   <option value="present">Present</option>
+                  <option value="late">Late</option>
                   <option value="absent">Absent</option>
                   <option value="leave">Leave</option>
                   <option value="on_duty">On Duty</option>

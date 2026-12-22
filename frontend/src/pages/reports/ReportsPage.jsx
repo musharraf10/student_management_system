@@ -222,7 +222,7 @@ export default function ReportsPage() {
       setError('');
       setSuccess('');
 
-      if (reportType === 'monthly' || reportType === 'section') {
+      if (reportType === 'monthly') {
         if (!selectedSectionId) {
           setError('Please select a section');
           return;
@@ -233,6 +233,19 @@ export default function ReportsPage() {
           year: selectedYear,
         });
         setSuccess('Monthly attendance workbook downloaded');
+      } else if (reportType === 'section') {
+        if (!selectedSectionId || !selectedUniversityId) {
+          setError('Please select a university and section');
+          return;
+        }
+        await reportService.downloadSemesterReport({
+          universityId: selectedUniversityId,
+          academicYear,
+          startDate,
+          endDate,
+          sectionId: selectedSectionId,
+        });
+        setSuccess('Section date-range attendance workbook downloaded');
       } else if (reportType === 'university') {
         if (!selectedUniversityId) {
           setError('Please select a university');

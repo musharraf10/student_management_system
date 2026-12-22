@@ -2,6 +2,7 @@ const Section = require('../models/Section');
 const University = require('../models/University');
 const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
+const { buildSafeSearchRegex } = require('../utils/security');
 
 /**
  * @desc    Get all sections (Role-isolated)
@@ -48,8 +49,10 @@ const getSections = asyncHandler(async (req, res) => {
 
   // Search by section name or code
   if (req.query.search) {
-    const searchRegex = new RegExp(req.query.search.trim(), 'i');
-    query.$or = [{ name: searchRegex }, { code: searchRegex }];
+    const searchRegex = buildSafeSearchRegex(req.query.search);
+    if (searchRegex) {
+      query.$or = [{ name: searchRegex }, { code: searchRegex }];
+    }
   }
 
   const sections = await Section.find(query)
@@ -210,6 +213,20 @@ const updateSection = asyncHandler(async (req, res) => {
         { _id: { $in: removedCoaches } },
         { $pull: { assignedSections: section._id } }
       );
+      // Remove university from coach's assignedUniversities only if they have no other sections there
+      for (const coachId of removedCoaches) {
+        const remainingInUni = await Section.countDocuments({
+          _id: { $ne: section._id },
+          university: section.university,
+          assignedCoaches: coachId,
+        });
+        if (remainingInUni === 0) {
+          await User.updateOne(
+            { _id: coachId },
+            { $pull: { assignedUniversities: section.university } }
+          );
+        }
+      }
     }
 
     // Coaches added to this section

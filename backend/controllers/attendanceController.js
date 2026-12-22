@@ -4,6 +4,12 @@ const AttendanceRecord = require('../models/AttendanceRecord');
 const Student = require('../models/Student');
 const { normalizeDate, calculateAttendanceStats } = require('../utils/attendanceCalculator');
 const asyncHandler = require('../utils/asyncHandler');
+const {
+  assertSectionAccess,
+  assertStudentAccess,
+  applyCoachScope,
+  isSuperAdmin,
+} = require('../middleware/tenantMiddleware');
 
 /**
  * @desc    Get attendance marking sheet / submitted sheet for a section and date
@@ -105,11 +111,24 @@ const updateStudentRecord = asyncHandler(async (req, res) => {
     throw new Error('newStatus is required');
   }
 
-  // Coach permission check
+  // Coach permission & strict tenant ownership check
   if (req.user.role === 'coach' && !req.user.permissions?.editAttendance) {
     res.status(403);
     throw new Error('You do not have permission to edit student attendance');
   }
+
+  const existingRecord = await AttendanceRecord.findById(req.params.id);
+  if (!existingRecord) {
+    res.status(404);
+    throw new Error('Attendance record not found');
+  }
+  assertSectionAccess(
+    req.user,
+    existingRecord.section,
+    res,
+    existingRecord.university,
+    'Access denied: You cannot modify attendance records outside your assigned sections'
+  );
 
   const updatedRecord = await attendanceService.updateSingleStudentAttendance({
     recordId: req.params.id,
@@ -134,25 +153,28 @@ const updateStudentRecord = asyncHandler(async (req, res) => {
 const getAuditLogs = asyncHandler(async (req, res) => {
   const { sectionId, studentId, date, universityId, limit } = req.query;
 
-  // Coach isolation
-  let effectiveSectionId = sectionId;
-  if (req.user.role === 'coach') {
-    if (sectionId) {
-      const isAssigned = (req.user.assignedSections || []).some(
-        (s) => s.toString() === sectionId
-      );
-      if (!isAssigned) {
-        res.status(403);
-        throw new Error('Access denied to audit logs of this section');
-      }
+  // Strict coach tenant isolation for audit logs (even when sectionId is omitted)
+  const scopeFilter = {};
+  applyCoachScope(req.user, scopeFilter, {
+    universityParam: universityId,
+    sectionParam: sectionId,
+    res,
+  });
+
+  if (studentId && !isSuperAdmin(req.user)) {
+    const targetStudent = await Student.findById(studentId).select('section university');
+    if (!targetStudent) {
+      res.status(404);
+      throw new Error('Student not found');
     }
+    assertStudentAccess(req.user, targetStudent, res, 'Access denied to audit logs for this student');
   }
 
   const logs = await attendanceService.getAuditHistory({
-    sectionId: effectiveSectionId,
+    sectionId: scopeFilter.section,
     studentId,
     date,
-    universityId,
+    universityId: scopeFilter.university,
     limit,
   });
 
@@ -225,19 +247,13 @@ const getStudentAttendance = asyncHandler(async (req, res) => {
     throw new Error('Student not found');
   }
 
-  // Permission check for coach
-  if (req.user.role === 'coach') {
-    const isAssignedSection = (req.user.assignedSections || []).some(
-      (s) => s.toString() === student.section?._id?.toString()
-    );
-    const isAssignedUni = (req.user.assignedUniversities || []).some(
-      (u) => u.toString() === student.university?._id?.toString()
-    );
-    if (!isAssignedSection && !isAssignedUni) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this student section or university');
-    }
-  }
+  // Strict AND permission check for coach (assigned section AND university)
+  assertStudentAccess(
+    req.user,
+    student,
+    res,
+    'Access denied: You are not assigned to this student section and university'
+  );
 
   // Determine tracking start date for this student
   let trackingStartDate = student.attendanceStartDate
@@ -492,7 +508,9 @@ const syncAttendanceBatch = asyncHandler(async (req, res) => {
   const result = await attendanceService.syncAttendanceBatch({
     userId: req.user._id,
     userRole: req.user.role,
+    userPermissions: req.user.permissions || {},
     assignedSections: req.user.assignedSections || [],
+    assignedUniversities: req.user.assignedUniversities || [],
     records,
   });
 

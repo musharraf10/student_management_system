@@ -92,7 +92,12 @@ const dashboardService = {
         });
 
         const uTotalMarked = uPresent + uLate + uAbsent;
-        const uPercentage = uTotalMarked > 0 ? Math.round(((uPresent + uLate) / uTotalMarked) * 10000) / 100 : 0;
+        const uPercentage = calculateAttendanceStats({
+          workingDays: uTotalMarked,
+          presentDays: uPresent,
+          lateDays: uLate,
+          absentDays: uAbsent,
+        }).percentage;
 
         return {
           id: u._id,
@@ -225,7 +230,7 @@ const dashboardService = {
   /**
    * Detailed University Dashboard Breakdown
    */
-  async getUniversityDetailDashboard(universityId, filters = {}) {
+  async getUniversityDetailDashboard(universityId, filters = {}, user = null) {
     const { date } = filters;
     const targetDate = date ? normalizeDate(date) : normalizeDate(new Date());
 
@@ -234,14 +239,24 @@ const dashboardService = {
       throw new Error('University not found');
     }
 
-    const sections = await Section.find({ university: universityId, status: 'active' })
+    const sectionQuery = { university: universityId, status: 'active' };
+    if (user && user.role === 'coach') {
+      sectionQuery._id = { $in: user.assignedSections || [] };
+    }
+
+    const sections = await Section.find(sectionQuery)
       .populate('assignedCoaches', 'name email phone')
       .sort({ name: 1 });
 
-    const totalStudents = await Student.countDocuments({
+    const studentQuery = {
       university: universityId,
       status: 'active',
-    });
+    };
+    if (user && user.role === 'coach') {
+      studentQuery.section = { $in: user.assignedSections || [] };
+    }
+
+    const totalStudents = await Student.countDocuments(studentQuery);
 
     const totalCoaches = await User.countDocuments({
       role: 'coach',

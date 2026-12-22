@@ -4,6 +4,7 @@ const University = require('../models/University');
 const Section = require('../models/Section');
 const asyncHandler = require('../utils/asyncHandler');
 const generateToken = require('../utils/generateToken');
+const { ALL_PERMISSION_KEYS } = require('../middleware/permissionMiddleware');
 
 /**
  * @desc    Authenticate user & get token
@@ -107,6 +108,11 @@ const setupInitialAdmin = asyncHandler(async (req, res) => {
     throw new Error('Name, email and password are required for initial admin setup');
   }
 
+  const allTruePermissions = ALL_PERMISSION_KEYS.reduce((acc, key) => {
+    acc[key] = true;
+    return acc;
+  }, {});
+
   const admin = await User.create({
     name: name.trim(),
     email: email.toLowerCase().trim(),
@@ -114,12 +120,7 @@ const setupInitialAdmin = asyncHandler(async (req, res) => {
     phone: phone || '',
     role: 'super_admin',
     status: 'active',
-    permissions: {
-      addStudents: true,
-      editStudents: true,
-      editAttendance: true,
-      exportReports: true,
-    },
+    permissions: allTruePermissions,
   });
 
   const token = generateToken(admin._id, admin.role);

@@ -41,7 +41,8 @@ const getUniversityDashboard = asyncHandler(async (req, res) => {
 
   const data = await dashboardService.getUniversityDetailDashboard(
     req.params.id,
-    req.query
+    req.query,
+    req.user
   );
 
   res.status(200).json({

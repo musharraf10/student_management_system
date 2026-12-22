@@ -411,7 +411,34 @@ export const attendanceDB = {
   },
 
   /**
-   * Clear all local records and caches for a user on logout
+   * Clear read caches (rosters & sections) on logout while SAFELY preserving
+   * any unsynchronized local_records for that user so no attendance data is lost.
+   */
+  async clearUserCaches(userId) {
+    if (!userId) return;
+    const db = await openDB();
+
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['roster_cache', 'sections_cache'], 'readwrite');
+
+      const rosterStore = tx.objectStore('roster_cache');
+      const rosterIndex = rosterStore.index('by_user');
+      const rosterReq = rosterIndex.getAll(String(userId));
+      rosterReq.onsuccess = () => {
+        const rosters = rosterReq.result || [];
+        rosters.forEach((ros) => rosterStore.delete(ros.id));
+      };
+
+      const sectionsStore = tx.objectStore('sections_cache');
+      sectionsStore.delete(String(userId));
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  /**
+   * Clear all local records and caches for a user on explicit reset
    */
   async clearUserData(userId) {
     if (!userId) return;

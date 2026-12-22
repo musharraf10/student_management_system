@@ -42,8 +42,16 @@ export default function CoachFormPage() {
     permissions: {
       addStudents: false,
       editStudents: false,
+      deleteStudents: false,
       editAttendance: false,
       exportReports: false,
+      viewStudent360: false,
+      editStudent360Profile: false,
+      addStudent360Observations: false,
+      viewBehavioralConcerns: false,
+      manageAssessments: false,
+      manageShortlists: false,
+      exportStudent360Reports: false,
     },
   });
 
@@ -83,8 +91,16 @@ export default function CoachFormPage() {
             permissions: {
               addStudents: Boolean(c.permissions?.addStudents),
               editStudents: Boolean(c.permissions?.editStudents),
+              deleteStudents: Boolean(c.permissions?.deleteStudents),
               editAttendance: Boolean(c.permissions?.editAttendance),
               exportReports: Boolean(c.permissions?.exportReports),
+              viewStudent360: Boolean(c.permissions?.viewStudent360),
+              editStudent360Profile: Boolean(c.permissions?.editStudent360Profile),
+              addStudent360Observations: Boolean(c.permissions?.addStudent360Observations),
+              viewBehavioralConcerns: Boolean(c.permissions?.viewBehavioralConcerns),
+              manageAssessments: Boolean(c.permissions?.manageAssessments),
+              manageShortlists: Boolean(c.permissions?.manageShortlists),
+              exportStudent360Reports: Boolean(c.permissions?.exportStudent360Reports),
             },
           });
         } catch (err) {
@@ -481,6 +497,64 @@ export default function CoachFormPage() {
                   </p>
                 </div>
               </label>
+
+              <label
+                className={`flex items-start gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-colors ${
+                  formData.permissions.deleteStudents
+                    ? 'border-brand-600 bg-brand-50/60'
+                    : 'border-brand-200 bg-white hover:bg-brand-50/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={formData.permissions.deleteStudents}
+                  onChange={() => handlePermissionToggle('deleteStudents')}
+                  className="mt-0.5 h-4 w-4 rounded border-brand-300 text-brand-600 focus:ring-brand-500"
+                />
+                <div>
+                  <p className="font-semibold text-brand-900">Deactivate / Restore Students</p>
+                  <p className="text-brand-500 text-[11px] mt-0.5">
+                    Soft-deactivate departing students and restore them while preserving history.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-brand-100">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-2.5">
+                Student 360° Module Permissions
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { key: 'viewStudent360', label: 'View Student 360°', desc: 'Open Student 360° directory and student profiles.' },
+                  { key: 'editStudent360Profile', label: 'Edit 360° Profile & Skills', desc: 'Update profile, academics, skills, projects, and career readiness.' },
+                  { key: 'addStudent360Observations', label: 'Add Observations & Evaluations', desc: 'Log classroom participation, observations, and monthly mentor evaluations.' },
+                  { key: 'viewBehavioralConcerns', label: 'View Sensitive Concerns', desc: 'Access restricted management-only behavioral concern entries.' },
+                  { key: 'manageAssessments', label: 'Manage Assessments', desc: 'Create assessments and record student evaluation scores.' },
+                  { key: 'manageShortlists', label: 'Manage CEO Shortlists', desc: 'Create, compare, and curate student shortlists for leadership reviews.' },
+                  { key: 'exportStudent360Reports', label: 'Export Student 360° Reports', desc: 'Export dossiers, cohort summaries, and shortlist Excel reports.' },
+                ].map((perm) => (
+                  <label
+                    key={perm.key}
+                    className={`flex items-start gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-colors ${
+                      formData.permissions[perm.key]
+                        ? 'border-brand-600 bg-brand-50/60'
+                        : 'border-brand-200 bg-white hover:bg-brand-50/30'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.permissions[perm.key])}
+                      onChange={() => handlePermissionToggle(perm.key)}
+                      className="mt-0.5 h-4 w-4 rounded border-brand-300 text-brand-600 focus:ring-brand-500"
+                    />
+                    <div>
+                      <p className="font-semibold text-brand-900">{perm.label}</p>
+                      <p className="text-brand-500 text-[11px] mt-0.5">{perm.desc}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
             </div>
           </div>
         </div>

@@ -1,6 +1,8 @@
 const User = require('../models/User');
 const Section = require('../models/Section');
 const asyncHandler = require('../utils/asyncHandler');
+const { pickPermissions } = require('../middleware/permissionMiddleware');
+const { buildSafeSearchRegex } = require('../utils/security');
 
 /**
  * @desc    Get all Success Coaches
@@ -15,8 +17,10 @@ const getCoaches = asyncHandler(async (req, res) => {
   }
 
   if (req.query.search) {
-    const searchRegex = new RegExp(req.query.search.trim(), 'i');
-    query.$or = [{ name: searchRegex }, { email: searchRegex }, { phone: searchRegex }];
+    const searchRegex = buildSafeSearchRegex(req.query.search);
+    if (searchRegex) {
+      query.$or = [{ name: searchRegex }, { email: searchRegex }, { phone: searchRegex }];
+    }
   }
 
   const coaches = await User.find(query)
@@ -88,12 +92,7 @@ const createCoach = asyncHandler(async (req, res) => {
     status: 'active',
     assignedUniversities,
     assignedSections,
-    permissions: {
-      addStudents: !!permissions.addStudents,
-      editStudents: !!permissions.editStudents,
-      editAttendance: !!permissions.editAttendance,
-      exportReports: !!permissions.exportReports,
-    },
+    permissions: pickPermissions(permissions),
   });
 
   // Synchronize section assignedCoaches array
@@ -153,12 +152,7 @@ const updateCoach = asyncHandler(async (req, res) => {
   if (password) coach.password = password; // Will be hashed by pre-save hook
 
   if (permissions) {
-    coach.permissions = {
-      addStudents: permissions.addStudents !== undefined ? !!permissions.addStudents : coach.permissions.addStudents,
-      editStudents: permissions.editStudents !== undefined ? !!permissions.editStudents : coach.permissions.editStudents,
-      editAttendance: permissions.editAttendance !== undefined ? !!permissions.editAttendance : coach.permissions.editAttendance,
-      exportReports: permissions.exportReports !== undefined ? !!permissions.exportReports : coach.permissions.exportReports,
-    };
+    coach.permissions = pickPermissions(permissions, coach.permissions?.toObject?.() || coach.permissions);
   }
 
   if (Array.isArray(assignedUniversities)) {
@@ -223,12 +217,7 @@ const updateCoachPermissions = asyncHandler(async (req, res) => {
     throw new Error('Success Coach not found');
   }
 
-  coach.permissions = {
-    addStudents: permissions.addStudents !== undefined ? !!permissions.addStudents : coach.permissions.addStudents,
-    editStudents: permissions.editStudents !== undefined ? !!permissions.editStudents : coach.permissions.editStudents,
-    editAttendance: permissions.editAttendance !== undefined ? !!permissions.editAttendance : coach.permissions.editAttendance,
-    exportReports: permissions.exportReports !== undefined ? !!permissions.exportReports : coach.permissions.exportReports,
-  };
+  coach.permissions = pickPermissions(permissions, coach.permissions?.toObject?.() || coach.permissions);
 
   await coach.save();
 

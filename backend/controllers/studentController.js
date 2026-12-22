@@ -4,6 +4,19 @@ const University = require('../models/University');
 const Section = require('../models/Section');
 const AuditLog = require('../models/AuditLog');
 const asyncHandler = require('../utils/asyncHandler');
+const {
+  buildSafeSearchRegex,
+  sanitizeExcelCell,
+  getPagination,
+  isXlsxBuffer,
+} = require('../utils/security');
+const {
+  assertStudentAccess,
+  assertSectionAccess,
+  applyCoachScope,
+  validateSectionBelongsToUniversity,
+  isSuperAdmin,
+} = require('../middleware/tenantMiddleware');
 
 /**
  * @desc    Get all students (Role-isolated & filtered)
@@ -13,66 +26,61 @@ const asyncHandler = require('../utils/asyncHandler');
 const getStudents = asyncHandler(async (req, res) => {
   let query = {};
 
-  // Success Coach data isolation
-  if (req.user.role === 'coach') {
-    query.section = { $in: req.user.assignedSections || [] };
-    query.university = { $in: req.user.assignedUniversities || [] };
-  }
-
-  // Filter by university
-  if (req.query.university) {
-    if (
-      req.user.role === 'coach' &&
-      !(req.user.assignedUniversities || []).some(
-        (u) => u.toString() === req.query.university
-      )
-    ) {
-      res.status(403);
-      throw new Error('Access denied to students of this university');
-    }
-    query.university = req.query.university;
-  }
-
-  // Filter by section
-  if (req.query.section) {
-    if (
-      req.user.role === 'coach' &&
-      !(req.user.assignedSections || []).some(
-        (s) => s.toString() === req.query.section
-      )
-    ) {
-      res.status(403);
-      throw new Error('Access denied to students of this section');
-    }
-    query.section = req.query.section;
-  }
+  // Mandatory coach isolation applied safely without letting query params overwrite scope
+  applyCoachScope(req.user, query, {
+    universityParam: req.query.university,
+    sectionParam: req.query.section,
+    res,
+  });
 
   // Filter by status (active, inactive, all)
   if (req.query.status && req.query.status !== 'all') {
     query.status = req.query.status;
   }
 
-  // Search by roll number, NIAT ID, or name
+  // Search by roll number, NIAT ID, or name (escaped regex)
   if (req.query.search) {
-    const searchRegex = new RegExp(req.query.search.trim(), 'i');
-    query.$or = [
-      { name: searchRegex },
-      { rollNumber: searchRegex },
-      { niatId: searchRegex },
-      { parentName: searchRegex },
-    ];
+    const searchRegex = buildSafeSearchRegex(req.query.search);
+    if (searchRegex) {
+      query.$or = [
+        { name: searchRegex },
+        { rollNumber: searchRegex },
+        { niatId: searchRegex },
+        { parentName: searchRegex },
+      ];
+    }
   }
 
-  const students = await Student.find(query)
+  const { hasPagination, page, limit, skip } = getPagination(req.query, 50, 500);
+
+  let dbQuery = Student.find(query)
     .populate('university', 'name code location status')
     .populate('section', 'name code academicYear semester status')
     .sort({ rollNumber: 1 });
 
-  res.status(200).json({
+  let total = null;
+  if (hasPagination) {
+    total = await Student.countDocuments(query);
+    dbQuery = dbQuery.skip(skip).limit(limit);
+  }
+
+  const students = await dbQuery;
+
+  const response = {
     success: true,
     count: students.length,
     data: students,
-  });
+  };
+  if (hasPagination) {
+    response.pagination = {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  res.status(200).json(response);
 });
 
 /**
@@ -90,16 +98,13 @@ const getStudentById = asyncHandler(async (req, res) => {
     throw new Error('Student not found');
   }
 
-  // Success Coach isolation check
-  if (req.user.role === 'coach') {
-    const isAssignedSection = (req.user.assignedSections || []).some(
-      (sId) => sId.toString() === student.section?._id.toString()
-    );
-    if (!isAssignedSection) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this student\'s section');
-    }
-  }
+  // Strict Success Coach isolation (AND: assigned section AND university)
+  assertStudentAccess(
+    req.user,
+    student,
+    res,
+    "Access denied: You are not assigned to this student's section and university"
+  );
 
   res.status(200).json({
     success: true,
@@ -157,15 +162,16 @@ const createStudent = asyncHandler(async (req, res) => {
   }
 
   // Verify section belongs to university
-  const sectionDoc = await Section.findById(section);
-  if (!sectionDoc) {
-    res.status(404);
-    throw new Error('Selected section does not exist');
-  }
-  if (sectionDoc.university.toString() !== university) {
-    res.status(400);
-    throw new Error('The selected section does not belong to the selected university');
-  }
+  const sectionDoc = await validateSectionBelongsToUniversity(section, university, res);
+
+  // Defense-in-depth coach isolation
+  assertSectionAccess(
+    req.user,
+    sectionDoc._id,
+    res,
+    sectionDoc.university,
+    'You can only add students to your assigned sections and universities'
+  );
 
   // Check unique NIAT ID within university
   const existingNiat = await Student.findOne({
@@ -219,20 +225,19 @@ const updateStudent = asyncHandler(async (req, res) => {
     throw new Error('Student not found');
   }
 
-  // Authorization check for coach
+  // Authorization check for coach (strict AND on section + university)
   if (req.user.role === 'coach') {
     if (!req.user.permissions?.editStudents) {
       res.status(403);
       throw new Error('You do not have permission to edit students');
     }
-    const hasSection = (req.user.assignedSections || []).some(
-      (s) => s.toString() === student.section.toString()
-    );
-    if (!hasSection) {
-      res.status(403);
-      throw new Error('You can only edit students in your assigned sections');
-    }
   }
+  assertStudentAccess(
+    req.user,
+    student,
+    res,
+    'You can only edit students in your assigned sections and universities'
+  );
 
   const {
     rollNumber,
@@ -293,6 +298,12 @@ const updateStudent = asyncHandler(async (req, res) => {
  * @access  Private (Super Admin only)
  */
 const transferStudent = asyncHandler(async (req, res) => {
+  // Defense-in-depth role check (also enforced via superAdminOnly route middleware)
+  if (!isSuperAdmin(req.user)) {
+    res.status(403);
+    throw new Error('Only Super Admin / Zonal Manager can transfer students between sections');
+  }
+
   const { newSectionId } = req.body;
 
   if (!newSectionId) {
@@ -364,10 +375,18 @@ const importStudentsExcel = asyncHandler(async (req, res) => {
     }
   }
 
-  const sectionDoc = await Section.findById(section);
-  if (!sectionDoc || sectionDoc.university.toString() !== university) {
+  const sectionDoc = await validateSectionBelongsToUniversity(section, university, res);
+  assertSectionAccess(
+    req.user,
+    sectionDoc._id,
+    res,
+    sectionDoc.university,
+    'You can only import students into your assigned sections and universities'
+  );
+
+  if (!isXlsxBuffer(req.file.buffer)) {
     res.status(400);
-    throw new Error('Invalid university or section association');
+    throw new Error('Invalid Excel file format. Please upload a valid .xlsx workbook');
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -529,10 +548,18 @@ const previewStudentsExcel = asyncHandler(async (req, res) => {
     }
   }
 
-  const sectionDoc = await Section.findById(section);
-  if (!sectionDoc || sectionDoc.university.toString() !== university) {
+  const sectionDoc = await validateSectionBelongsToUniversity(section, university, res);
+  assertSectionAccess(
+    req.user,
+    sectionDoc._id,
+    res,
+    sectionDoc.university,
+    'You can only import students into your assigned sections and universities'
+  );
+
+  if (!isXlsxBuffer(req.file.buffer)) {
     res.status(400);
-    throw new Error('Invalid university or section association');
+    throw new Error('Invalid Excel file format. Please upload a valid .xlsx workbook');
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -669,14 +696,16 @@ const exportStudentsExcel = asyncHandler(async (req, res) => {
   }
 
   let query = {};
-  if (req.user.role === 'coach') {
-    query.section = { $in: req.user.assignedSections || [] };
-    query.university = { $in: req.user.assignedUniversities || [] };
-  }
+  // Safe coach scoping: query params can narrow, NEVER broaden assigned scope
+  applyCoachScope(req.user, query, {
+    universityParam: req.query.university,
+    sectionParam: req.query.section,
+    res,
+  });
 
-  if (req.query.university) query.university = req.query.university;
-  if (req.query.section) query.section = req.query.section;
-  if (req.query.status) query.status = req.query.status;
+  if (req.query.status && req.query.status !== 'all') {
+    query.status = req.query.status;
+  }
 
   const students = await Student.find(query)
     .populate('university', 'name code')
@@ -715,16 +744,16 @@ const exportStudentsExcel = asyncHandler(async (req, res) => {
 
   students.forEach((s) => {
     worksheet.addRow({
-      rollNumber: s.rollNumber,
-      name: s.name,
-      niatId: s.niatId,
-      parentName: s.parentName,
-      parentPhone: s.parentPhone,
-      studentPhone: s.studentPhone || '',
-      university: s.university?.name || '',
-      section: s.section?.name || '',
-      academicYear: s.academicYear,
-      status: s.status,
+      rollNumber: sanitizeExcelCell(s.rollNumber),
+      name: sanitizeExcelCell(s.name),
+      niatId: sanitizeExcelCell(s.niatId),
+      parentName: sanitizeExcelCell(s.parentName),
+      parentPhone: sanitizeExcelCell(s.parentPhone),
+      studentPhone: sanitizeExcelCell(s.studentPhone || ''),
+      university: sanitizeExcelCell(s.university?.name || ''),
+      section: sanitizeExcelCell(s.section?.name || ''),
+      academicYear: sanitizeExcelCell(s.academicYear),
+      status: sanitizeExcelCell(s.status),
     });
   });
 
@@ -753,23 +782,19 @@ const deactivateStudent = asyncHandler(async (req, res) => {
     throw new Error('Student not found');
   }
 
-  // Authorization check for coach
+  // Authorization check for coach (strict AND on section + university)
   if (req.user.role === 'coach') {
     if (!req.user.permissions?.deleteStudents) {
       res.status(403);
       throw new Error('You do not have permission to delete or deactivate students');
     }
-    const hasSection = (req.user.assignedSections || []).some(
-      (s) => s.toString() === student.section.toString()
-    );
-    const hasUni = (req.user.assignedUniversities || []).some(
-      (u) => u.toString() === student.university.toString()
-    );
-    if (!hasSection && !hasUni) {
-      res.status(403);
-      throw new Error('Access denied: You can only deactivate students in your assigned sections');
-    }
   }
+  assertStudentAccess(
+    req.user,
+    student,
+    res,
+    'Access denied: You can only deactivate students in your assigned sections and universities'
+  );
 
   const prevStatus = student.status || 'active';
   student.status = 'inactive';
@@ -814,23 +839,19 @@ const restoreStudent = asyncHandler(async (req, res) => {
     throw new Error('Student not found');
   }
 
-  // Authorization check for coach
+  // Authorization check for coach (strict AND on section + university)
   if (req.user.role === 'coach') {
     if (!req.user.permissions?.deleteStudents) {
       res.status(403);
       throw new Error('You do not have permission to restore students');
     }
-    const hasSection = (req.user.assignedSections || []).some(
-      (s) => s.toString() === student.section.toString()
-    );
-    const hasUni = (req.user.assignedUniversities || []).some(
-      (u) => u.toString() === student.university.toString()
-    );
-    if (!hasSection && !hasUni) {
-      res.status(403);
-      throw new Error('Access denied: You can only restore students in your assigned sections');
-    }
   }
+  assertStudentAccess(
+    req.user,
+    student,
+    res,
+    'Access denied: You can only restore students in your assigned sections and universities'
+  );
 
   student.status = 'active';
   student.isActive = true;

@@ -8,6 +8,11 @@ const connectDB = require('./config/database');
 
 const PORT = process.env.PORT || 9000;
 
+if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
+  console.error('FATAL: JWT_SECRET environment variable is not configured.');
+  process.exit(1);
+}
+
 // Connect to MongoDB Atlas and start server
 const startServer = async () => {
   await connectDB();

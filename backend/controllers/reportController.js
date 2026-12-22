@@ -1,5 +1,12 @@
 const reportService = require('../services/reportService');
+const Student = require('../models/Student');
 const asyncHandler = require('../utils/asyncHandler');
+const {
+  assertStudentAccess,
+  assertSectionAccess,
+  assertUniversityAccess,
+  isSuperAdmin,
+} = require('../middleware/tenantMiddleware');
 
 /**
  * @desc    Download monthly section-wise attendance Excel report
@@ -122,11 +129,17 @@ const downloadStudentReport = asyncHandler(async (req, res) => {
     throw new Error('Please provide studentId');
   }
 
-  if (req.user.role === 'coach') {
+  if (!isSuperAdmin(req.user)) {
     if (!req.user.permissions?.exportReports) {
       res.status(403);
       throw new Error('You do not have permission to export reports');
     }
+    const targetStudent = await Student.findById(studentId).select('university section');
+    if (!targetStudent) {
+      res.status(404);
+      throw new Error('Student not found');
+    }
+    assertStudentAccess(req.user, targetStudent, res, 'Access denied to report for this student');
   }
 
   await reportService.generateStudentReport({
@@ -157,24 +170,27 @@ const getReportPreview = asyncHandler(async (req, res) => {
     endDate,
   } = req.query;
 
-  // Coach access checks
-  if (req.user.role === 'coach') {
-    if (sectionId) {
-      const isAssigned = (req.user.assignedSections || []).some(
-        (s) => s.toString() === sectionId
-      );
-      if (!isAssigned) {
-        res.status(403);
-        throw new Error('Access denied to report for this section');
+  // Strict coach tenant isolation for report preview (covers studentId, sectionId, universityId, and unfiltered requests)
+  let effectiveSectionIds = null;
+  let effectiveUniversityIds = null;
+
+  if (!isSuperAdmin(req.user)) {
+    if (studentId) {
+      const targetStudent = await Student.findById(studentId).select('university section');
+      if (!targetStudent) {
+        res.status(404);
+        throw new Error('Student not found');
       }
+      assertStudentAccess(req.user, targetStudent, res, 'Access denied to report for this student');
+    } else if (sectionId) {
+      assertSectionAccess(req.user, sectionId, res, universityId || null, 'Access denied to report for this section');
     } else if (universityId) {
-      const isAssigned = (req.user.assignedUniversities || []).some(
-        (u) => u.toString() === universityId
-      );
-      if (!isAssigned) {
-        res.status(403);
-        throw new Error('Access denied to report for this university');
-      }
+      assertUniversityAccess(req.user, universityId, res, 'Access denied to report for this university');
+      // Limit preview to coach's assigned sections within the requested university
+      effectiveSectionIds = req.user.assignedSections || [];
+    } else {
+      effectiveUniversityIds = req.user.assignedUniversities || [];
+      effectiveSectionIds = req.user.assignedSections || [];
     }
   }
 
@@ -188,6 +204,8 @@ const getReportPreview = asyncHandler(async (req, res) => {
     year,
     startDate,
     endDate,
+    allowedUniversityIds: effectiveUniversityIds,
+    allowedSectionIds: effectiveSectionIds,
   });
 
   res.status(200).json({

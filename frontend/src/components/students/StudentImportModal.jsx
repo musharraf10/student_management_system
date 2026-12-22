@@ -9,13 +9,10 @@ import {
   AlertCircle,
   FileCheck,
   Building2,
-  Layers,
   GraduationCap,
   Loader2,
   ChevronRight,
   ArrowLeft,
-  FileText,
-  RefreshCw,
 } from 'lucide-react';
 
 export default function StudentImportModal({
@@ -27,8 +24,6 @@ export default function StudentImportModal({
   initialSection = '',
   onImportSuccess,
 }) {
-  if (!isOpen) return null;
-
   // Step tracker (1: Target, 2: Upload, 3: Preview & Validate, 4: Confirm, 5: Result)
   const [step, setStep] = useState(1);
 
@@ -177,6 +172,8 @@ export default function StudentImportModal({
   const selectedSecName =
     sections.find((s) => s._id === targetSection)?.name || 'Selected Section';
 
+  if (!isOpen) return null;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
       <div className="w-full max-w-2xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
@@ -191,7 +188,7 @@ export default function StudentImportModal({
                 Import Students from Excel
               </h2>
               <p className="text-xs text-slate-500">
-                6-step guided student enrollment & validation flow
+                5-step guided student enrollment & validation flow
               </p>
             </div>
           </div>

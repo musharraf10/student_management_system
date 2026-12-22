@@ -5,6 +5,7 @@ const Student = require('../models/Student');
 const AttendanceDay = require('../models/AttendanceDay');
 const AttendanceRecord = require('../models/AttendanceRecord');
 const { normalizeDate, calculateAttendanceStats, isWorkingDayType } = require('../utils/attendanceCalculator');
+const { sanitizeExcelCell } = require('../utils/security');
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -174,13 +175,13 @@ const reportService = {
     students.forEach((student, index) => {
       const rowNum = 4 + index;
       const rowValues = [
-        student.rollNumber,
-        student.name,
-        student.niatId,
-        student.parentName,
-        student.parentPhone,
-        student.studentPhone || '',
-        section.name,
+        sanitizeExcelCell(student.rollNumber),
+        sanitizeExcelCell(student.name),
+        sanitizeExcelCell(student.niatId),
+        sanitizeExcelCell(student.parentName),
+        sanitizeExcelCell(student.parentPhone),
+        sanitizeExcelCell(student.studentPhone || ''),
+        sanitizeExcelCell(section.name),
       ];
 
       let workingDays = 0;
@@ -192,11 +193,24 @@ const reportService = {
       let holidays = 0;
       let sundays = 0;
 
+      const studentStart = student.attendanceStartDate
+        ? normalizeDate(student.attendanceStartDate)
+        : student.createdAt
+        ? normalizeDate(student.createdAt)
+        : null;
+
       for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
         const curDate = new Date(Date.UTC(y, m - 1, dayNum));
         const dayOfWeek = curDate.getUTCDay(); // 0 = Sunday
         const dateKey = curDate.toISOString().split('T')[0];
         const dayRecord = dayMap[dateKey];
+        const studentStatus = recordMap[`${student._id.toString()}_${dateKey}`];
+
+        // Exclude days prior to student's tracking start date unless an explicit record exists
+        if (studentStart && curDate < studentStart && !studentStatus) {
+          rowValues.push('-');
+          continue;
+        }
 
         let code = '-';
 
@@ -209,7 +223,6 @@ const reportService = {
             holidays++;
           } else if (dayRecord.dayType === 'online_class' || dayRecord.dayType === 'working_day') {
             workingDays++;
-            const studentStatus = recordMap[`${student._id.toString()}_${dateKey}`];
             if (studentStatus === 'present') {
               code = dayRecord.dayType === 'online_class' ? 'O' : 'P';
               presentDays++;
@@ -226,8 +239,9 @@ const reportService = {
               code = 'OD';
               onDutyDays++;
             } else {
-              code = 'P'; // Default if unmarked during working day
-              presentDays++;
+              // Consistent with getStudentAttendance: unmarked working day counts as Absent
+              code = 'A';
+              absentDays++;
             }
           }
         } else {
@@ -848,6 +862,8 @@ const reportService = {
     year,
     startDate,
     endDate,
+    allowedUniversityIds = null,
+    allowedSectionIds = null,
   }) {
     const m = month ? parseInt(month, 10) : new Date().getUTCMonth() + 1;
     const y = year ? parseInt(year, 10) : new Date().getUTCFullYear();
@@ -861,13 +877,23 @@ const reportService = {
       end = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
     }
 
-    // Build student query
+    // Build student query with mandatory tenant constraints when provided
     const studentQuery = { status: 'active' };
     if (studentId) {
       studentQuery._id = studentId;
     } else {
-      if (sectionId) studentQuery.section = sectionId;
-      else if (universityId) studentQuery.university = universityId;
+      if (sectionId) {
+        studentQuery.section = sectionId;
+      } else if (allowedSectionIds) {
+        studentQuery.section = { $in: allowedSectionIds };
+      }
+
+      if (universityId) {
+        studentQuery.university = universityId;
+      } else if (allowedUniversityIds) {
+        studentQuery.university = { $in: allowedUniversityIds };
+      }
+
       if (academicYear) studentQuery.academicYear = academicYear;
     }
 
@@ -922,7 +948,7 @@ const reportService = {
       }
     });
 
-    // Query AttendanceRecord records
+    // Build working days list per section respecting each student's attendanceStartDate
     const studentIds = students.map((s) => s._id);
     let records = [];
     if (dayIds.length > 0) {
@@ -937,28 +963,11 @@ const reportService = {
       });
     }
 
-    // Aggregate attendance counts per student
-    const studentStatsMap = {};
-    studentIds.forEach((sId) => {
-      studentStatsMap[sId.toString()] = {
-        present: 0,
-        absent: 0,
-        late: 0,
-        leave: 0,
-        onDuty: 0,
-      };
-    });
-
+    const recordMap = new Map();
     records.forEach((r) => {
       const sId = r.student.toString();
-      if (!studentStatsMap[sId]) {
-        studentStatsMap[sId] = { present: 0, absent: 0, late: 0, leave: 0, onDuty: 0 };
-      }
-      if (r.status === 'present') studentStatsMap[sId].present++;
-      else if (r.status === 'absent') studentStatsMap[sId].absent++;
-      else if (r.status === 'late') studentStatsMap[sId].late++;
-      else if (r.status === 'leave') studentStatsMap[sId].leave++;
-      else if (r.status === 'on_duty') studentStatsMap[sId].onDuty++;
+      const dKey = normalizeDate(r.date).toISOString().split('T')[0];
+      recordMap.set(`${sId}_${dKey}`, r);
     });
 
     let sumPresent = 0;
@@ -969,26 +978,62 @@ const reportService = {
     let sumPercentages = 0;
 
     const studentList = students.map((s) => {
-      const counts = studentStatsMap[s._id.toString()] || {
-        present: 0,
-        absent: 0,
-        late: 0,
-        leave: 0,
-        onDuty: 0,
-      };
+      const sId = s._id.toString();
+      const sStart = s.attendanceStartDate
+        ? normalizeDate(s.attendanceStartDate)
+        : s.createdAt
+        ? normalizeDate(s.createdAt)
+        : null;
+      const sSectionId = s.section?._id?.toString() || s.section?.toString();
 
-      const studentWorkingDays =
-        totalWorkingDays > 0
-          ? totalWorkingDays
-          : counts.present + counts.absent + counts.late;
+      let sWorking = 0;
+      let sPresent = 0;
+      let sAbsent = 0;
+      let sLate = 0;
+      let sLeave = 0;
+      let sOnDuty = 0;
+
+      // Use section-matched attendance days if available, otherwise fall back to student's records
+      const sectionDays = attendanceDays.filter((d) => d.section?.toString() === sSectionId);
+      if (sectionDays.length > 0) {
+        sectionDays.forEach((d) => {
+          const dDate = normalizeDate(d.date);
+          const dKey = dDate.toISOString().split('T')[0];
+          const rec = recordMap.get(`${sId}_${dKey}`);
+          if (sStart && dDate < sStart && !rec) return;
+          if (isWorkingDayType(d.dayType)) {
+            sWorking++;
+            if (rec) {
+              if (rec.status === 'present') sPresent++;
+              else if (rec.status === 'absent') sAbsent++;
+              else if (rec.status === 'late') sLate++;
+              else if (rec.status === 'leave') sLeave++;
+              else if (rec.status === 'on_duty') sOnDuty++;
+            } else {
+              sAbsent++;
+            }
+          }
+        });
+      } else {
+        records
+          .filter((r) => r.student.toString() === sId)
+          .forEach((rec) => {
+            sWorking++;
+            if (rec.status === 'present') sPresent++;
+            else if (rec.status === 'absent') sAbsent++;
+            else if (rec.status === 'late') sLate++;
+            else if (rec.status === 'leave') sLeave++;
+            else if (rec.status === 'on_duty') sOnDuty++;
+          });
+      }
 
       const stats = calculateAttendanceStats({
-        workingDays: studentWorkingDays,
-        presentDays: counts.present,
-        absentDays: counts.absent,
-        lateDays: counts.late,
-        leaveDays: counts.leave,
-        onDutyDays: counts.onDuty,
+        workingDays: sWorking,
+        presentDays: sPresent,
+        absentDays: sAbsent,
+        lateDays: sLate,
+        leaveDays: sLeave,
+        onDutyDays: sOnDuty,
       });
 
       sumPresent += stats.presentDays;

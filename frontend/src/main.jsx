@@ -4,7 +4,7 @@ import './index.css'
 import App from './App.jsx'
 
 // Register application shell Service Worker for offline resilience
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')

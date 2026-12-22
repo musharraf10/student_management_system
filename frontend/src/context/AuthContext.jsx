@@ -1,6 +1,17 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import authService from '../services/authService';
 import attendanceDB from '../services/attendanceDB';
+import attendanceSyncService from '../services/attendanceSyncService';
+
+const normalizeUser = (rawUser) => {
+  if (!rawUser) return null;
+  const resolvedId = rawUser.id || rawUser._id || null;
+  return {
+    ...rawUser,
+    id: resolvedId,
+    _id: resolvedId,
+  };
+};
 
 const AuthContext = createContext(null);
 
@@ -53,7 +64,7 @@ export function AuthProvider({ children }) {
       const storedToken = localStorage.getItem('token');
       if (!storedToken || isTokenExpired(storedToken)) return null;
       const savedUser = localStorage.getItem('user');
-      return savedUser ? JSON.parse(savedUser) : null;
+      return savedUser ? normalizeUser(JSON.parse(savedUser)) : null;
     } catch {
       return null;
     }
@@ -75,8 +86,10 @@ export function AuthProvider({ children }) {
         try {
           const data = await authService.getMe();
           if (data?.user) {
-            setUser(data.user);
-            localStorage.setItem('user', JSON.stringify(data.user));
+            const normalized = normalizeUser(data.user);
+            setUser(normalized);
+            localStorage.setItem('user', JSON.stringify(normalized));
+            attendanceSyncService.setCurrentUser(normalized.id);
           }
         } catch (err) {
           const status = err.response?.status;
@@ -102,17 +115,22 @@ export function AuthProvider({ children }) {
   const login = async (email, password) => {
     const data = await authService.login(email, password);
     if (data.token && data.user) {
+      const normalized = normalizeUser(data.user);
       setToken(data.token);
-      setUser(data.user);
+      setUser(normalized);
       localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
+      localStorage.setItem('user', JSON.stringify(normalized));
+      attendanceSyncService.setCurrentUser(normalized.id);
     }
     return data;
   };
 
   const logout = () => {
-    if (user?._id) {
-      attendanceDB.clearUserData(user._id).catch(() => {});
+    const uid = user?.id || user?._id;
+    if (uid) {
+      // Preserve unsynchronized attendance records safely in IndexedDB across logout/user switching
+      attendanceDB.clearUserCaches(uid).catch(() => {});
+      attendanceSyncService.setCurrentUser(null);
     }
     setUser(null);
     setToken(null);

@@ -5,8 +5,9 @@
   "main": "app.js",
   "scripts": {
     "dev": "nodemon server.js",
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "test": "node tests/security_and_student360_test.js && node tests/history_delete_movement_test.js && node tests/offline_sync_test.js",
+    "start": "node server.js",
+    "backfill:student360": "node scripts/backfillStudent360Snapshots.js"
   },
   "keywords": [],
   "author": "",

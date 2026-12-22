@@ -3,7 +3,12 @@ const AttendanceRecord = require('../models/AttendanceRecord');
 const AuditLog = require('../models/AuditLog');
 const Student = require('../models/Student');
 const Section = require('../models/Section');
-const { normalizeDate, isWorkingDayType, calculateAttendanceStats } = require('../utils/attendanceCalculator');
+const {
+  normalizeDate,
+  isWorkingDayType,
+  calculateAttendanceStats,
+  computeStudentStats,
+} = require('../utils/attendanceCalculator');
 
 const attendanceService = {
   /**
@@ -35,42 +40,37 @@ const attendanceService = {
     }).sort({ rollNumber: 1 });
 
     // Compute cumulative attendance percentage for each student in this section
-    // using the centralized institutional attendance formula
-    const pastSectionDays = await AttendanceDay.find({ section: sectionId });
-    const workingDaysCount = pastSectionDays.filter((d) => isWorkingDayType(d.dayType)).length;
+    // honoring each student's attendanceStartDate and using the unified calculator
+    const pastSectionDays = await AttendanceDay.find({ section: sectionId }).select('date dayType');
     const pastDayIds = pastSectionDays.map((d) => d._id);
 
     const pastRecords = await AttendanceRecord.find({
       section: sectionId,
       attendanceDay: { $in: pastDayIds },
-    });
+    }).select('student attendanceDay date status');
 
-    const studentStatsMap = {};
-    pastRecords.forEach((r) => {
+    const recordsByStudent = new Map();
+    for (const r of pastRecords) {
       const sId = r.student.toString();
-      if (!studentStatsMap[sId]) {
-        studentStatsMap[sId] = { present: 0, late: 0, absent: 0, leave: 0, onDuty: 0 };
-      }
-      if (r.status === 'present') studentStatsMap[sId].present++;
-      else if (r.status === 'late') studentStatsMap[sId].late++;
-      else if (r.status === 'absent') studentStatsMap[sId].absent++;
-      else if (r.status === 'leave') studentStatsMap[sId].leave++;
-      else if (r.status === 'on_duty') studentStatsMap[sId].onDuty++;
-    });
+      if (!recordsByStudent.has(sId)) recordsByStudent.set(sId, []);
+      recordsByStudent.get(sId).push(r);
+    }
+
+    const studentById = new Map(students.map((s) => [s._id.toString(), s]));
 
     const enrichStudent = (studentDoc) => {
       if (!studentDoc) return null;
       const sObj = studentDoc.toObject ? studentDoc.toObject() : { ...studentDoc };
-      const stats = studentStatsMap[sObj._id?.toString()] || { present: 0, late: 0, absent: 0 };
-      const calculated = calculateAttendanceStats({
-        workingDays: workingDaysCount,
-        presentDays: stats.present,
-        lateDays: stats.late,
-        absentDays: stats.absent,
+      const sId = sObj._id?.toString();
+      const baseStudent = studentById.get(sId) || sObj;
+      const calc = computeStudentStats({
+        student: baseStudent,
+        attendanceDays: pastSectionDays,
+        records: recordsByStudent.get(sId) || [],
       });
-      sObj.attendancePercentage = calculated.percentage;
-      sObj.totalWorkingDays = workingDaysCount;
-      sObj.attendedDays = stats.present + stats.late;
+      sObj.attendancePercentage = calc.percentage;
+      sObj.totalWorkingDays = calc.workingDays;
+      sObj.attendedDays = calc.presentDays + calc.lateDays;
       return sObj;
     };
 
@@ -147,6 +147,16 @@ const attendanceService = {
     if (isWorking) {
       if (!Array.isArray(records) || records.length === 0) {
         throw new Error('Working day and Online class require individual student attendance records');
+      }
+
+      // Validate that all submitted studentIds belong to this section (prevents cross-section injection)
+      const submittedIds = records.map((r) => r.studentId).filter(Boolean);
+      const validCount = await Student.countDocuments({
+        _id: { $in: submittedIds },
+        section: sectionId,
+      });
+      if (validCount !== new Set(submittedIds.map(String)).size) {
+        throw new Error('One or more submitted students do not belong to the selected section');
       }
 
       records.forEach((r) => {
@@ -482,13 +492,18 @@ const attendanceService = {
         }
       } else {
         // Create fresh AttendanceDay
+        const activeStudentCount = await Student.countDocuments({
+          section: sec._id,
+          status: 'active',
+          isActive: { $ne: false },
+        });
         const newDay = await AttendanceDay.create({
           university: universityId,
           section: sec._id,
           date: normalizedDate,
           dayType,
           holidayReason: dayType === 'holiday' ? holidayReason.trim() : '',
-          totalStudents: sec.studentsCount || 0,
+          totalStudents: activeStudentCount,
           presentCount: 0,
           absentCount: 0,
           lateCount: 0,
@@ -527,7 +542,14 @@ const attendanceService = {
    * Batch synchronize offline attendance records with MongoDB.
    * Fully idempotent, supports partial success, and returns per-record acknowledgements.
    */
-  async syncAttendanceBatch({ userId, userRole, assignedSections = [], records = [] }) {
+  async syncAttendanceBatch({
+    userId,
+    userRole,
+    userPermissions = {},
+    assignedSections = [],
+    assignedUniversities = [],
+    records = [],
+  }) {
     if (!Array.isArray(records) || records.length === 0) {
       return {
         totalProcessed: 0,
@@ -645,6 +667,56 @@ const attendanceService = {
           section: group.sectionId,
           date: group.normalizedDate,
         });
+
+        // Enforce editAttendance permission when overwriting an already-submitted day (prevents permission bypass)
+        if (attendanceDay && userRole === 'coach' && !userPermissions.editAttendance) {
+          group.records.forEach((r) => {
+            failedRecords.push({
+              opId: r.opId,
+              studentId: r.studentId,
+              reason: 'Attendance is already submitted. editAttendance permission is required to modify it',
+            });
+          });
+          continue;
+        }
+
+        // Validate coach university assignment too
+        if (
+          userRole === 'coach' &&
+          !assignedUniversities.some((u) => u.toString() === section.university.toString())
+        ) {
+          group.records.forEach((r) => {
+            failedRecords.push({
+              opId: r.opId,
+              studentId: r.studentId,
+              reason: 'Access denied: Coach is not assigned to this university',
+            });
+          });
+          continue;
+        }
+
+        // Validate submitted students actually belong to this section
+        const studentIdsInGroup = [...new Set(group.records.map((r) => r.studentId.toString()))];
+        const validStudents = await Student.find({
+          _id: { $in: studentIdsInGroup },
+          section: group.sectionId,
+        }).select('_id');
+        const validStudentIdSet = new Set(validStudents.map((s) => s._id.toString()));
+
+        const authorizedRecords = [];
+        for (const r of group.records) {
+          if (!validStudentIdSet.has(r.studentId.toString())) {
+            failedRecords.push({
+              opId: r.opId,
+              studentId: r.studentId,
+              reason: 'Student does not belong to the specified section',
+            });
+          } else {
+            authorizedRecords.push(r);
+          }
+        }
+        if (authorizedRecords.length === 0) continue;
+        group.records = authorizedRecords;
 
         if (!attendanceDay) {
           attendanceDay = await AttendanceDay.create({

@@ -37,6 +37,14 @@ const errorHandler = (err, req, res, next) => {
       .join(', ');
   }
 
+  // Handle Multer upload errors
+  if (err.name === 'MulterError') {
+    statusCode = 400;
+    message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'Uploaded file exceeds maximum allowed size (10MB)'
+      : err.message;
+  }
+
   // Handle JWT errors
   if (err.name === 'JsonWebTokenError') {
     statusCode = 401;
@@ -49,7 +57,7 @@ const errorHandler = (err, req, res, next) => {
   res.status(statusCode).json({
     success: false,
     message,
-    stack: process.env.NODE_ENV === 'production' ? null : err.stack,
+    stack: process.env.NODE_ENV === 'development' ? err.stack : null,
   });
 };
 

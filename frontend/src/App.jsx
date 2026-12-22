@@ -16,6 +16,11 @@ import StudentFormPage from './pages/students/StudentFormPage';
 import StudentAttendanceDetailPage from './pages/students/StudentAttendanceDetailPage';
 import DailyAttendancePage from './pages/attendance/DailyAttendancePage';
 import ReportsPage from './pages/reports/ReportsPage';
+import Student360DirectoryPage from './pages/student360/Student360DirectoryPage';
+import Student360DashboardPage from './pages/student360/Student360DashboardPage';
+import Student360ProfilePage from './pages/student360/Student360ProfilePage';
+import AssessmentsPage from './pages/student360/AssessmentsPage';
+import ShortlistsPage from './pages/student360/ShortlistsPage';
 
 function App() {
   return (
@@ -125,7 +130,56 @@ function App() {
             <Route path="/attendance" element={<DailyAttendancePage />} />
 
             {/* Attendance Excel Reports (Super Admin & Permitted Coaches) */}
-            <Route path="/reports" element={<ReportsPage />} />
+            <Route
+              path="/reports"
+              element={
+                <ProtectedRoute requiredPermission="exportReports">
+                  <ReportsPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Student 360° Management System */}
+            <Route
+              path="/student360"
+              element={
+                <ProtectedRoute requiredPermission="viewStudent360">
+                  <Student360DirectoryPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student360/dashboard"
+              element={
+                <ProtectedRoute requiredPermission="viewStudent360">
+                  <Student360DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student360/students/:studentId"
+              element={
+                <ProtectedRoute requiredPermission="viewStudent360">
+                  <Student360ProfilePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student360/assessments"
+              element={
+                <ProtectedRoute requiredPermission="manageAssessments">
+                  <AssessmentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student360/shortlists"
+              element={
+                <ProtectedRoute requiredPermission="manageShortlists">
+                  <ShortlistsPage />
+                </ProtectedRoute>
+              }
+            />
           </Route>
 
           {/* Catch-all redirect */}

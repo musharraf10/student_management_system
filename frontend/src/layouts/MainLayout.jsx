@@ -15,6 +15,9 @@ import {
   X,
   ShieldCheck,
   User,
+  Sparkles,
+  ClipboardCheck,
+  ListChecks,
 } from 'lucide-react';
 
 export default function MainLayout() {
@@ -53,6 +56,9 @@ export default function MainLayout() {
     { name: 'Sections', path: '/sections', icon: Layers },
     { name: 'Success Coaches', path: '/coaches', icon: UserCheck },
     { name: 'Students', path: '/students', icon: GraduationCap },
+    { name: 'Student 360°', path: '/student360', icon: Sparkles },
+    { name: 'Assessments', path: '/student360/assessments', icon: ClipboardCheck },
+    { name: 'Shortlisting', path: '/student360/shortlists', icon: ListChecks },
     { name: 'Attendance', path: '/attendance', icon: CalendarCheck },
     { name: 'Reports', path: '/reports', icon: FileSpreadsheet },
   ];
@@ -62,13 +68,41 @@ export default function MainLayout() {
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
     { name: 'My Sections', path: '/sections', icon: Layers },
     { name: 'Daily Attendance', path: '/attendance', icon: CalendarCheck },
-    ...(hasPermission('addStudents') || hasPermission('editStudents')
+    ...(hasPermission('addStudents') ||
+    hasPermission('editStudents') ||
+    hasPermission('deleteStudents')
       ? [{ name: 'Students', path: '/students', icon: GraduationCap }]
+      : []),
+    ...(hasPermission('viewStudent360')
+      ? [{ name: 'Student 360°', path: '/student360', icon: Sparkles }]
+      : []),
+    ...(hasPermission('manageAssessments')
+      ? [{ name: 'Assessments', path: '/student360/assessments', icon: ClipboardCheck }]
+      : []),
+    ...(hasPermission('manageShortlists')
+      ? [{ name: 'Shortlisting', path: '/student360/shortlists', icon: ListChecks }]
       : []),
     ...(hasPermission('exportReports')
       ? [{ name: 'Reports', path: '/reports', icon: FileSpreadsheet }]
       : []),
   ];
+
+  const isNavItemActive = (itemPath) => {
+    if (location.pathname === itemPath) return true;
+    if (itemPath === '/student360') {
+      return (
+        location.pathname.startsWith('/student360/students/') ||
+        location.pathname === '/student360/dashboard'
+      );
+    }
+    if (itemPath === '/universities') {
+      return (
+        location.pathname.startsWith('/universities/') &&
+        location.pathname !== '/universities/calendar'
+      );
+    }
+    return location.pathname.startsWith(`${itemPath}/`);
+  };
 
   const navigation = isSuperAdmin ? superAdminNav : coachNav;
 
@@ -95,7 +129,7 @@ export default function MainLayout() {
         <nav className="flex-1 overflow-y-auto space-y-1 px-3 py-4">
           {navigation.map((item) => {
             const Icon = item.icon;
-            const isActive = location.pathname === item.path;
+            const isActive = isNavItemActive(item.path);
             return (
               <Link
                 key={item.name}
@@ -158,7 +192,7 @@ export default function MainLayout() {
           />
 
           {/* Slide-in drawer container */}
-          <div className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col bg-white border-r border-brand-200 shadow-2xl animate-slide-up sm:animate-none">
+          <div className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col bg-white border-r border-brand-200 shadow-2xl animate-fade-in">
             {/* Drawer Header */}
             <div className="flex h-16 items-center justify-between border-b border-brand-200 px-5 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -183,7 +217,7 @@ export default function MainLayout() {
             <nav className="flex-1 overflow-y-auto space-y-1.5 px-3 py-4">
               {navigation.map((item) => {
                 const Icon = item.icon;
-                const isActive = location.pathname === item.path;
+                const isActive = isNavItemActive(item.path);
                 return (
                   <Link
                     key={item.name}

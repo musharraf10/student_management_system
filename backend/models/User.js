@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
+        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,})+$/,
         'Please provide a valid email address',
       ],
     },
@@ -73,12 +73,44 @@ const userSchema = new mongoose.Schema(
         type: Boolean,
         default: false,
       },
+      // Student 360° module permissions (additive, safe defaults)
+      viewStudent360: {
+        type: Boolean,
+        default: false,
+      },
+      editStudent360Profile: {
+        type: Boolean,
+        default: false,
+      },
+      addStudent360Observations: {
+        type: Boolean,
+        default: false,
+      },
+      viewBehavioralConcerns: {
+        type: Boolean,
+        default: false,
+      },
+      manageAssessments: {
+        type: Boolean,
+        default: false,
+      },
+      manageShortlists: {
+        type: Boolean,
+        default: false,
+      },
+      exportStudent360Reports: {
+        type: Boolean,
+        default: false,
+      },
     },
   },
   {
     timestamps: true,
   }
 );
+
+userSchema.index({ role: 1, status: 1 });
+userSchema.index({ assignedUniversities: 1 });
 
 // Hash password before saving
 userSchema.pre('save', async function () {
