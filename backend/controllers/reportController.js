@@ -1,11 +1,15 @@
 const reportService = require('../services/reportService');
 const Student = require('../models/Student');
+const Section = require('../models/Section');
 const asyncHandler = require('../utils/asyncHandler');
+const { hasUserPermission } = require('../middleware/permissionMiddleware');
 const {
   assertStudentAccess,
   assertSectionAccess,
   assertUniversityAccess,
   isSuperAdmin,
+  isManager,
+  getAssignedSectionIds,
 } = require('../middleware/tenantMiddleware');
 
 /**
@@ -21,19 +25,18 @@ const downloadMonthlyReport = asyncHandler(async (req, res) => {
     throw new Error('Please provide sectionId, month, and year');
   }
 
-  // Coach access check
-  if (req.user.role === 'coach') {
-    if (!req.user.permissions?.exportReports) {
+  // Manager & Coach access check
+  if (!isSuperAdmin(req.user)) {
+    if (!hasUserPermission(req.user, 'exportReports')) {
       res.status(403);
       throw new Error('You do not have permission to export reports');
     }
-    const isAssigned = (req.user.assignedSections || []).some(
-      (s) => s.toString() === sectionId
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied to report for this section');
+    const secDoc = await Section.findById(sectionId).select('university');
+    if (!secDoc) {
+      res.status(404);
+      throw new Error('Section not found');
     }
+    assertSectionAccess(req.user, secDoc._id, res, secDoc.university, 'Access denied to report for this section');
   }
 
   await reportService.generateMonthlySectionReport({
@@ -57,18 +60,12 @@ const downloadUniversityReport = asyncHandler(async (req, res) => {
     throw new Error('Please provide universityId, month, and year');
   }
 
-  if (req.user.role === 'coach') {
-    if (!req.user.permissions?.exportReports) {
+  if (!isSuperAdmin(req.user)) {
+    if (!hasUserPermission(req.user, 'exportReports')) {
       res.status(403);
       throw new Error('You do not have permission to export reports');
     }
-    const isAssigned = (req.user.assignedUniversities || []).some(
-      (u) => u.toString() === universityId
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied to report for this university');
-    }
+    assertUniversityAccess(req.user, universityId, res, 'Access denied to report for this university');
   }
 
   await reportService.generateUniversityReport({
@@ -92,17 +89,14 @@ const downloadSemesterReport = asyncHandler(async (req, res) => {
     throw new Error('Please provide universityId, academicYear, startDate, and endDate');
   }
 
-  if (req.user.role === 'coach') {
-    if (!req.user.permissions?.exportReports) {
+  if (!isSuperAdmin(req.user)) {
+    if (!hasUserPermission(req.user, 'exportReports')) {
       res.status(403);
       throw new Error('You do not have permission to export reports');
     }
-    const isAssigned = (req.user.assignedUniversities || []).some(
-      (u) => u.toString() === universityId
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied to report for this university');
+    assertUniversityAccess(req.user, universityId, res, 'Access denied to report for this university');
+    if (sectionId) {
+      assertSectionAccess(req.user, sectionId, res, universityId, 'Access denied to report for this section');
     }
   }
 
@@ -130,7 +124,7 @@ const downloadStudentReport = asyncHandler(async (req, res) => {
   }
 
   if (!isSuperAdmin(req.user)) {
-    if (!req.user.permissions?.exportReports) {
+    if (!hasUserPermission(req.user, 'exportReports')) {
       res.status(403);
       throw new Error('You do not have permission to export reports');
     }
@@ -186,11 +180,15 @@ const getReportPreview = asyncHandler(async (req, res) => {
       assertSectionAccess(req.user, sectionId, res, universityId || null, 'Access denied to report for this section');
     } else if (universityId) {
       assertUniversityAccess(req.user, universityId, res, 'Access denied to report for this university');
-      // Limit preview to coach's assigned sections within the requested university
-      effectiveSectionIds = req.user.assignedSections || [];
+      // Limit preview to assigned sections if narrowed (managers with empty assignedSections see full university)
+      if (!isManager(req.user) || getAssignedSectionIds(req.user).length > 0) {
+        effectiveSectionIds = req.user.assignedSections || [];
+      }
     } else {
       effectiveUniversityIds = req.user.assignedUniversities || [];
-      effectiveSectionIds = req.user.assignedSections || [];
+      if (!isManager(req.user) || getAssignedSectionIds(req.user).length > 0) {
+        effectiveSectionIds = req.user.assignedSections || [];
+      }
     }
   }
 

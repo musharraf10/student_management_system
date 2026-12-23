@@ -146,7 +146,7 @@ const createStudent = asyncHandler(async (req, res) => {
     throw new Error('Please provide all required student details');
   }
 
-  // If coach, verify authorization on the university and section
+  // Check permission and tenant scope for Managers & Coaches
   if (req.user.role === 'coach') {
     if (!req.user.permissions?.addStudents) {
       res.status(403);
@@ -164,14 +164,16 @@ const createStudent = asyncHandler(async (req, res) => {
   // Verify section belongs to university
   const sectionDoc = await validateSectionBelongsToUniversity(section, university, res);
 
-  // Defense-in-depth coach isolation
-  assertSectionAccess(
-    req.user,
-    sectionDoc._id,
-    res,
-    sectionDoc.university,
-    'You can only add students to your assigned sections and universities'
-  );
+  // Defense-in-depth permission check (middleware already enforces checkPermission)
+  if (!isSuperAdmin(req.user)) {
+    assertSectionAccess(
+      req.user,
+      sectionDoc._id,
+      res,
+      sectionDoc.university,
+      'You can only add students to your assigned sections and universities'
+    );
+  }
 
   // Check unique NIAT ID within university
   const existingNiat = await Student.findOne({

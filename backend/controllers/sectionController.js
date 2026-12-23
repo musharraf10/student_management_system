@@ -2,34 +2,57 @@ const Section = require('../models/Section');
 const University = require('../models/University');
 const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
-const { buildSafeSearchRegex } = require('../utils/security');
+const { buildSafeSearchRegex, isValidObjectId } = require('../utils/security');
+const {
+  isSuperAdmin,
+  isManager,
+  hasUniversityAccess,
+  hasSectionAccess,
+  getAssignedSectionIds,
+} = require('../middleware/tenantMiddleware');
 
 /**
  * @desc    Get all sections (Role-isolated)
  * @route   GET /api/sections
- * @access  Private (Super Admin gets all or filtered; Coach gets assigned only)
+ * @access  Private (Super Admin gets all; Manager gets assigned unis/sections; Coach gets assigned sections)
  */
 const getSections = asyncHandler(async (req, res) => {
   let query = {};
+  const universityParam = req.query.university || req.query.universityId;
 
-  // Success Coach data isolation
-  if (req.user.role === 'coach') {
-    query._id = { $in: req.user.assignedSections || [] };
-  }
+  // Data isolation for Managers and Success Coaches
+  if (!isSuperAdmin(req.user)) {
+    const assignedUnis = req.user.assignedUniversities || [];
+    const assignedSecIds = getAssignedSectionIds(req.user);
 
-  // Filter by university
-  if (req.query.university) {
-    // If coach, make sure they have access to this university
-    if (
-      req.user.role === 'coach' &&
-      !(req.user.assignedUniversities || []).some(
-        (u) => u.toString() === req.query.university
-      )
-    ) {
-      res.status(403);
-      throw new Error('Access denied to sections of this university');
+    if (universityParam) {
+      if (!isValidObjectId(universityParam)) {
+        res.status(400);
+        throw new Error('Invalid university ID');
+      }
+      if (!hasUniversityAccess(req.user, universityParam)) {
+        res.status(403);
+        throw new Error('Access denied to sections of this university');
+      }
+      query.university = universityParam;
+    } else {
+      query.university = { $in: assignedUnis };
     }
-    query.university = req.query.university;
+
+    if (isManager(req.user)) {
+      if (assignedSecIds.length > 0) {
+        query._id = { $in: assignedSecIds };
+      }
+    } else {
+      // Coach strictly sees assigned sections only
+      query._id = { $in: req.user.assignedSections || [] };
+    }
+  } else if (universityParam) {
+    if (!isValidObjectId(universityParam)) {
+      res.status(400);
+      throw new Error('Invalid university ID');
+    }
+    query.university = universityParam;
   }
 
   // Filter by academic year
@@ -82,15 +105,10 @@ const getSectionById = asyncHandler(async (req, res) => {
     throw new Error('Section not found');
   }
 
-  // Validate Success Coach data isolation
-  if (req.user.role === 'coach') {
-    const isAssigned = (req.user.assignedSections || []).some(
-      (sId) => sId.toString() === section._id.toString()
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this section');
-    }
+  // Validate Manager & Success Coach data isolation
+  if (!isSuperAdmin(req.user) && !hasSectionAccess(req.user, section._id, section.university?._id || section.university)) {
+    res.status(403);
+    throw new Error('Access denied: You are not assigned to this section');
   }
 
   res.status(200).json({

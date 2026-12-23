@@ -24,15 +24,14 @@ const getDailySheet = asyncHandler(async (req, res) => {
     throw new Error('Please provide sectionId and date');
   }
 
-  // Coach access check
-  if (req.user.role === 'coach') {
-    const isAssigned = (req.user.assignedSections || []).some(
-      (s) => s.toString() === sectionId
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this section');
+  // Manager & Coach access check
+  if (!isSuperAdmin(req.user)) {
+    const secDoc = await require('../models/Section').findById(sectionId).select('university');
+    if (!secDoc) {
+      res.status(404);
+      throw new Error('Section not found');
     }
+    assertSectionAccess(req.user, secDoc._id, res, secDoc.university, 'Access denied: You are not assigned to this section');
   }
 
   const result = await attendanceService.getSectionDailySheet({
@@ -59,25 +58,26 @@ const submitDailyAttendance = asyncHandler(async (req, res) => {
     throw new Error('Please provide sectionId, date, and dayType');
   }
 
-  // Coach access check & edit permissions
-  if (req.user.role === 'coach') {
-    const isAssigned = (req.user.assignedSections || []).some(
-      (s) => s.toString() === sectionId
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this section');
+  // Manager & Coach access check & edit permissions
+  if (!isSuperAdmin(req.user)) {
+    const secDoc = await require('../models/Section').findById(sectionId).select('university');
+    if (!secDoc) {
+      res.status(404);
+      throw new Error('Section not found');
     }
+    assertSectionAccess(req.user, secDoc._id, res, secDoc.university, 'Access denied: You are not assigned to this section');
 
-    // If attendance already exists, verify editAttendance permission
-    const normalizedDate = normalizeDate(date);
-    const existingDay = await AttendanceDay.findOne({
-      section: sectionId,
-      date: normalizedDate,
-    });
-    if (existingDay && !req.user.permissions?.editAttendance) {
-      res.status(403);
-      throw new Error('Attendance is already submitted. You do not have permission to modify submitted attendance');
+    if (req.user.role === 'coach') {
+      // If attendance already exists, verify editAttendance permission
+      const normalizedDate = normalizeDate(date);
+      const existingDay = await AttendanceDay.findOne({
+        section: sectionId,
+        date: normalizedDate,
+      });
+      if (existingDay && !req.user.permissions?.editAttendance) {
+        res.status(403);
+        throw new Error('Attendance is already submitted. You do not have permission to modify submitted attendance');
+      }
     }
   }
 
@@ -198,14 +198,13 @@ const getSectionHistory = asyncHandler(async (req, res) => {
     throw new Error('sectionId is required');
   }
 
-  if (req.user.role === 'coach') {
-    const isAssigned = (req.user.assignedSections || []).some(
-      (s) => s.toString() === sectionId
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied to history of this section');
+  if (!isSuperAdmin(req.user)) {
+    const secDoc = await require('../models/Section').findById(sectionId).select('university');
+    if (!secDoc) {
+      res.status(404);
+      throw new Error('Section not found');
     }
+    assertSectionAccess(req.user, secDoc._id, res, secDoc.university, 'Access denied to history of this section');
   }
 
   let query = { section: sectionId };

@@ -29,9 +29,14 @@ const protect = asyncHandler(async (req, res, next) => {
       throw new Error('User not found or account removed');
     }
 
-    if (user.status === 'inactive') {
+    if (user.status === 'inactive' || user.status === 'archived') {
       res.status(403);
-      throw new Error('Account has been deactivated. Please contact administrator');
+      throw new Error('Account has been deactivated or archived. Please contact administrator');
+    }
+
+    // Ensure role string is normalized consistently without ever escalating privileges
+    if (typeof user.role === 'string') {
+      user.role = user.role.trim().toLowerCase();
     }
 
     req.user = user;

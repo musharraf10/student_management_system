@@ -10,12 +10,25 @@ const idStr = (val) => {
 };
 
 const isSuperAdmin = (user) => Boolean(user && user.role === 'super_admin');
+const isManager = (user) => Boolean(user && user.role === 'manager');
+const isAdminOrManager = (user) => Boolean(user && (user.role === 'super_admin' || user.role === 'manager'));
 
 const getAssignedUniversityIds = (user) =>
   (user?.assignedUniversities || []).map(idStr).filter(Boolean);
 
 const getAssignedSectionIds = (user) =>
   (user?.assignedSections || []).map(idStr).filter(Boolean);
+
+/**
+ * For a Manager:
+ * - Must always be restricted to assignedUniversities.
+ * - If assignedSections is non-empty, further narrowed to those sections.
+ * - If assignedSections is empty, covers ALL sections belonging to assignedUniversities.
+ * For a Coach:
+ * - Must always be restricted to BOTH assignedUniversities AND assignedSections (strict AND).
+ */
+const managerHasSectionRestriction = (user) =>
+  isManager(user) && getAssignedSectionIds(user).length > 0;
 
 /**
  * Check whether user has access to a given university
@@ -28,12 +41,27 @@ const hasUniversityAccess = (user, universityId) => {
 
 /**
  * Check whether user has access to a given section
- * For coaches, requires section assignment. If universityId is provided,
- * also requires university assignment.
+ * - super_admin: true
+ * - manager: must have university access (when universityId provided) AND if assignedSections is non-empty must include sectionId
+ * - coach: must include sectionId AND (when universityId provided) must include universityId
  */
 const hasSectionAccess = (user, sectionId, universityId = null) => {
   if (!user || !sectionId) return false;
   if (isSuperAdmin(user)) return true;
+
+  if (isManager(user)) {
+    if (universityId && !getAssignedUniversityIds(user).includes(idStr(universityId))) {
+      return false;
+    }
+    const assignedSecs = getAssignedSectionIds(user);
+    if (assignedSecs.length === 0) {
+      // Unnarrowed manager has access to all sections inside assigned universities
+      return universityId ? true : getAssignedUniversityIds(user).length > 0;
+    }
+    return assignedSecs.includes(idStr(sectionId));
+  }
+
+  // Coach: strict section + optional university check
   const secOk = getAssignedSectionIds(user).includes(idStr(sectionId));
   if (!secOk) return false;
   if (universityId) {
@@ -43,14 +71,24 @@ const hasSectionAccess = (user, sectionId, universityId = null) => {
 };
 
 /**
- * Strict student ownership check for coaches:
- * Requires BOTH assigned section AND assigned university (prevents cross-section access within a university).
+ * Strict student ownership check:
+ * - super_admin: true
+ * - manager: assigned university AND (if assignedSections non-empty, assigned section)
+ * - coach: BOTH assigned section AND assigned university (prevents cross-section access within a university)
  */
 const hasStudentAccess = (user, student) => {
   if (!user || !student) return false;
   if (isSuperAdmin(user)) return true;
   const studentSectionId = idStr(student.section);
   const studentUniId = idStr(student.university);
+
+  if (isManager(user)) {
+    if (!getAssignedUniversityIds(user).includes(studentUniId)) return false;
+    const assignedSecs = getAssignedSectionIds(user);
+    if (assignedSecs.length > 0 && !assignedSecs.includes(studentSectionId)) return false;
+    return true;
+  }
+
   return (
     getAssignedSectionIds(user).includes(studentSectionId) &&
     getAssignedUniversityIds(user).includes(studentUniId)
@@ -88,10 +126,21 @@ const assertStudentAccess = (user, student, res, message = 'Access denied: You a
 };
 
 /**
- * Apply mandatory coach tenant scoping onto a MongoDB query AFTER optional request filters.
- * Never lets query params broaden a coach's scope beyond assigned universities & sections.
+ * Apply mandatory tenant scoping onto a MongoDB query AFTER optional request filters.
+ * Never lets query params broaden a Manager's or Coach's scope beyond assigned universities & sections.
  */
-const applyCoachScope = (user, query = {}, { universityParam, sectionParam, universityField = 'university', sectionField = 'section', requireSection = true, res } = {}) => {
+const applyCoachScope = (
+  user,
+  query = {},
+  {
+    universityParam,
+    sectionParam,
+    universityField = 'university',
+    sectionField = 'section',
+    requireSection = true,
+    res,
+  } = {}
+) => {
   if (isSuperAdmin(user)) {
     if (universityParam) query[universityField] = universityParam;
     if (sectionParam && requireSection) query[sectionField] = sectionParam;
@@ -112,7 +161,12 @@ const applyCoachScope = (user, query = {}, { universityParam, sectionParam, univ
   }
 
   if (requireSection) {
-    if (sectionParam) {
+    if (isManager(user) && assignedSecs.length === 0) {
+      // Manager with university-wide scope (no section narrowing)
+      if (sectionParam) {
+        query[sectionField] = sectionParam;
+      }
+    } else if (sectionParam) {
       if (!assignedSecs.includes(idStr(sectionParam))) {
         if (res) res.status(403);
         throw new Error('Access denied to resources of this section');
@@ -124,6 +178,34 @@ const applyCoachScope = (user, query = {}, { universityParam, sectionParam, univ
   }
 
   return query;
+};
+
+/**
+ * Return allowed section IDs for a manager whose scope is university-wide (empty assignedSections)
+ * or explicit assignedSections. Returns null for super_admin (unrestricted).
+ */
+const resolveEffectiveSectionIds = async (user, universityId = null) => {
+  if (isSuperAdmin(user)) return null;
+  const assignedSecs = getAssignedSectionIds(user);
+  const assignedUnis = getAssignedUniversityIds(user);
+
+  if (assignedUnis.length === 0) return [];
+  if (universityId && !assignedUnis.includes(idStr(universityId))) return [];
+
+  if (isManager(user) && assignedSecs.length === 0) {
+    const uniFilter = universityId ? universityId : { $in: assignedUnis };
+    const secs = await Section.find({ university: uniFilter }).select('_id').lean();
+    return secs.map((s) => s._id.toString());
+  }
+
+  if (universityId) {
+    const secs = await Section.find({ _id: { $in: assignedSecs }, university: universityId })
+      .select('_id')
+      .lean();
+    return secs.map((s) => s._id.toString());
+  }
+
+  return assignedSecs;
 };
 
 /**
@@ -198,6 +280,9 @@ const requireSectionAccess = (fieldName = 'sectionId') =>
 module.exports = {
   idStr,
   isSuperAdmin,
+  isManager,
+  isAdminOrManager,
+  managerHasSectionRestriction,
   getAssignedUniversityIds,
   getAssignedSectionIds,
   hasUniversityAccess,
@@ -207,6 +292,7 @@ module.exports = {
   assertSectionAccess,
   assertStudentAccess,
   applyCoachScope,
+  resolveEffectiveSectionIds,
   validateSectionBelongsToUniversity,
   requireStudentAccess,
   requireSectionAccess,

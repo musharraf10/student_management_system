@@ -1,5 +1,18 @@
 import api from './api';
 
+const expectJsonObject = (res, endpointName) => {
+  const payload = res?.data;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error(
+      `Unexpected server response from ${endpointName} (expected JSON). Ensure the backend API server is running and up to date.`
+    );
+  }
+  if (payload.success === false) {
+    throw new Error(payload.message || `Request to ${endpointName} failed.`);
+  }
+  return payload;
+};
+
 const downloadExcelBlob = (data, fileName) => {
   const blob = new Blob([data], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -79,14 +92,18 @@ export const student360Service = {
     (await api.post(`/student360/students/${studentId}/evaluations`, payload)).data,
 
   // Shortlisting
-  getShortlists: async (params = {}) => (await api.get('/student360/shortlists', { params })).data,
-  createShortlist: async (payload) => (await api.post('/student360/shortlists', payload)).data,
-  getShortlistById: async (id) => (await api.get(`/student360/shortlists/${id}`)).data,
-  updateShortlist: async (id, payload) => (await api.put(`/student360/shortlists/${id}`, payload)).data,
+  getShortlists: async (params = {}) =>
+    expectJsonObject(await api.get('/student360/shortlists', { params }), 'Shortlists'),
+  createShortlist: async (payload) =>
+    expectJsonObject(await api.post('/student360/shortlists', payload), 'Create Shortlist'),
+  getShortlistById: async (id) =>
+    expectJsonObject(await api.get(`/student360/shortlists/${id}`), 'Shortlist Details'),
+  updateShortlist: async (id, payload) =>
+    expectJsonObject(await api.put(`/student360/shortlists/${id}`, payload), 'Update Shortlist'),
   addStudentToShortlist: async (id, payload) =>
-    (await api.post(`/student360/shortlists/${id}/students`, payload)).data,
+    expectJsonObject(await api.post(`/student360/shortlists/${id}/students`, payload), 'Add Student to Shortlist'),
   removeStudentFromShortlist: async (id, studentId) =>
-    (await api.delete(`/student360/shortlists/${id}/students/${studentId}`)).data,
+    expectJsonObject(await api.delete(`/student360/shortlists/${id}/students/${studentId}`), 'Remove Student from Shortlist'),
 
   // Exports
   exportStudentReport: async (studentId, includeContacts = false) => {
@@ -109,6 +126,20 @@ export const student360Service = {
     });
     downloadExcelBlob(res.data, `${name.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`);
   },
+
+  // Performance Rankings
+  getRankings: async (params = {}) =>
+    expectJsonObject(await api.get('/student360/rankings', { params }), 'Student Rankings'),
+  getStudentRanking: async (studentId) =>
+    expectJsonObject(await api.get(`/student360/rankings/${studentId}`), 'Student Ranking Detail'),
+  getRankingHistory: async (params = {}) =>
+    expectJsonObject(await api.get('/student360/rankings/history', { params }), 'Ranking History'),
+  getRankingConfig: async () =>
+    expectJsonObject(await api.get('/student360/rankings/config'), 'Ranking Settings'),
+  updateRankingConfig: async (payload) =>
+    expectJsonObject(await api.put('/student360/rankings/config', payload), 'Update Ranking Settings'),
+  createRankingSnapshot: async (periodLabel) =>
+    expectJsonObject(await api.post('/student360/rankings/snapshots', { periodLabel }), 'Create Ranking Snapshot'),
 };
 
 export default student360Service;

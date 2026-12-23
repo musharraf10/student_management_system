@@ -33,12 +33,17 @@ const login = asyncHandler(async (req, res) => {
     throw new Error('Invalid email or password');
   }
 
-  if (user.status === 'inactive') {
+  if (user.status === 'inactive' || user.status === 'archived') {
     res.status(403);
-    throw new Error('Account has been deactivated. Please contact your administrator');
+    throw new Error('Account has been deactivated or archived. Please contact your administrator');
   }
 
-  const token = generateToken(user._id, user.role);
+  // Track last login timestamp safely
+  user.lastLoginAt = new Date();
+  await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: user.lastLoginAt } });
+
+  const normalizedRole = String(user.role || '').trim().toLowerCase();
+  const token = generateToken(user._id, normalizedRole);
 
   res.status(200).json({
     success: true,
@@ -48,11 +53,14 @@ const login = asyncHandler(async (req, res) => {
       id: user._id,
       name: user.name,
       email: user.email,
-      role: user.role,
+      phone: user.phone,
+      role: normalizedRole,
       permissions: user.permissions,
+      managerPermissions: user.managerPermissions,
       assignedUniversities: user.assignedUniversities,
       assignedSections: user.assignedSections,
       status: user.status,
+      lastLoginAt: user.lastLoginAt,
     },
   });
 });
@@ -80,11 +88,14 @@ const getMe = asyncHandler(async (req, res) => {
       id: user._id,
       name: user.name,
       email: user.email,
-      role: user.role,
+      phone: user.phone,
+      role: String(user.role || '').trim().toLowerCase(),
       permissions: user.permissions,
+      managerPermissions: user.managerPermissions,
       assignedUniversities: user.assignedUniversities,
       assignedSections: user.assignedSections,
       status: user.status,
+      lastLoginAt: user.lastLoginAt,
     },
   });
 });

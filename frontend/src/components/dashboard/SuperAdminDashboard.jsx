@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import dashboardService from '../../services/dashboardService';
 import universityService from '../../services/universityService';
 import sectionService from '../../services/sectionService';
+import managerService from '../../services/managerService';
 import UniversityDetailModal from './UniversityDetailModal';
 import {
   Building2,
@@ -17,17 +19,22 @@ import {
   ExternalLink,
   Loader2,
   Clock,
+  Shield,
+  Trophy,
+  Sparkles,
 } from 'lucide-react';
 
 export default function SuperAdminDashboard() {
   const [data, setData] = useState(null);
   const [universities, setUniversities] = useState([]);
   const [sections, setSections] = useState([]);
+  const [managers, setManagers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   // Filters
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [selectedManager, setSelectedManager] = useState('');
   const [selectedUniversity, setSelectedUniversity] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
   const [academicYear, setAcademicYear] = useState('');
@@ -38,12 +45,14 @@ export default function SuperAdminDashboard() {
 
   const fetchFilters = async () => {
     try {
-      const [uRes, sRes] = await Promise.all([
+      const [uRes, sRes, mRes] = await Promise.all([
         universityService.getUniversities(),
         sectionService.getSections(),
+        managerService.getManagers(),
       ]);
       setUniversities(uRes.data || []);
       setSections(sRes.data || []);
+      setManagers(mRes.data || []);
     } catch (err) {
       console.error('Filter options load failed:', err);
     }
@@ -54,6 +63,7 @@ export default function SuperAdminDashboard() {
       setLoading(true);
       const params = {};
       if (date) params.date = date;
+      if (selectedManager) params.manager = selectedManager;
       if (selectedUniversity) params.university = selectedUniversity;
       if (selectedSection) params.section = selectedSection;
       if (academicYear) params.academicYear = academicYear;
@@ -75,7 +85,7 @@ export default function SuperAdminDashboard() {
 
   useEffect(() => {
     fetchDashboard();
-  }, [date, selectedUniversity, selectedSection, academicYear, semester]);
+  }, [date, selectedManager, selectedUniversity, selectedSection, academicYear, semester]);
 
   const totals = data?.totals || {};
 
@@ -83,7 +93,7 @@ export default function SuperAdminDashboard() {
     <div className="space-y-6">
       {/* Filters Bar */}
       <div className="rounded-xl border border-brand-200 bg-white p-4 shadow-xs">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
           <div>
             <label className="block text-[11px] font-medium text-brand-600 mb-1">
               Date Filter
@@ -94,6 +104,28 @@ export default function SuperAdminDashboard() {
               onChange={(e) => setDate(e.target.value)}
               className="block w-full rounded-lg border border-brand-200 bg-white py-1.5 px-2.5 text-xs text-brand-900 focus:border-brand-600 focus:outline-none"
             />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-brand-600 mb-1">
+              Manager
+            </label>
+            <select
+              value={selectedManager}
+              onChange={(e) => {
+                setSelectedManager(e.target.value);
+                setSelectedUniversity('');
+                setSelectedSection('');
+              }}
+              className="block w-full rounded-lg border border-brand-200 bg-white py-1.5 px-2.5 text-xs text-brand-900 focus:border-brand-600 focus:outline-none"
+            >
+              <option value="">All Managers</option>
+              {managers.map((m) => (
+                <option key={m._id} value={m._id}>
+                  {m.name} ({m.metrics?.universitiesCount || 0} uni)
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -327,6 +359,127 @@ export default function SuperAdminDashboard() {
               </table>
             </div>
           </div>
+
+          {/* Management & Ranking Insights */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Managers KPI & Completion */}
+            <div className="rounded-xl border border-brand-200 bg-white p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-brand-900 flex items-center gap-2">
+                  <Shield className="h-4 w-4 text-brand-700" />
+                  <span>Management Overview</span>
+                </h3>
+                <Link to="/managers" className="text-xs font-semibold text-brand-700 hover:underline">
+                  Manage
+                </Link>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-lg bg-slate-50 p-3">
+                  <p className="text-slate-500">Total Managers</p>
+                  <p className="mt-1 text-xl font-bold text-brand-900">{totals.managers ?? 0}</p>
+                </div>
+                <div className="rounded-lg bg-emerald-50 p-3">
+                  <p className="text-emerald-700">Active Managers</p>
+                  <p className="mt-1 text-xl font-bold text-emerald-800">{totals.activeManagers ?? 0}</p>
+                </div>
+              </div>
+              <div className="rounded-lg bg-brand-50/70 p-3 text-xs flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-medium text-brand-800">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                  Student 360° Avg Completion
+                </span>
+                <span className="font-mono font-bold text-brand-900">{totals.student360AvgCompletion ?? 0}%</span>
+              </div>
+            </div>
+
+            {/* Top Performing Students */}
+            <div className="rounded-xl border border-brand-200 bg-white p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-brand-900 flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-amber-500" />
+                  <span>Top-Performing Students</span>
+                </h3>
+                <Link to="/student360/rankings" className="text-xs font-semibold text-brand-700 hover:underline">
+                  Rankings
+                </Link>
+              </div>
+              {(data?.topStudents || []).length > 0 ? (
+                <div className="divide-y divide-slate-100 text-xs">
+                  {data.topStudents.map((s) => (
+                    <div key={s.studentId} className="flex items-center justify-between py-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[10px] font-bold text-white shrink-0">
+                          {s.rank}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-brand-900 truncate">{s.name}</p>
+                          <p className="text-[10px] text-slate-500 truncate">{s.university}</p>
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-brand-800 shrink-0">{s.overallScore}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="py-4 text-center text-xs text-slate-400">No ranked students yet.</p>
+              )}
+            </div>
+
+            {/* Performance Distribution */}
+            <div className="rounded-xl border border-brand-200 bg-white p-5 shadow-xs space-y-3">
+              <h3 className="text-sm font-bold text-brand-900">Performance Distribution</h3>
+              <div className="space-y-2 text-xs">
+                {[
+                  { label: 'Excellent (85–100)', val: data?.performanceDistribution?.excellent || 0, cls: 'bg-emerald-50 text-emerald-800' },
+                  { label: 'Strong (70–84)', val: data?.performanceDistribution?.strong || 0, cls: 'bg-blue-50 text-blue-800' },
+                  { label: 'Developing (50–69)', val: data?.performanceDistribution?.developing || 0, cls: 'bg-amber-50 text-amber-800' },
+                  { label: 'Needs Support (<50)', val: data?.performanceDistribution?.needsSupport || 0, cls: 'bg-rose-50 text-rose-800' },
+                  { label: 'Insufficient Data', val: data?.performanceDistribution?.unranked || 0, cls: 'bg-slate-100 text-slate-600' },
+                ].map((b) => (
+                  <div key={b.label} className={`flex items-center justify-between rounded-lg px-3 py-1.5 ${b.cls}`}>
+                    <span className="font-medium">{b.label}</span>
+                    <span className="font-mono font-bold">{b.val}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Manager-wise Student Overview */}
+          {(data?.managerOverviews || []).length > 0 && (
+            <div className="rounded-xl border border-brand-200 bg-white p-5 shadow-xs">
+              <h3 className="text-sm font-bold text-brand-900 mb-3">Manager-wise Scope Overview</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-brand-100 text-slate-600 font-semibold">
+                    <tr>
+                      <th className="py-2 pr-4">Manager</th>
+                      <th className="py-2 px-3">Universities</th>
+                      <th className="py-2 px-3">Coaches</th>
+                      <th className="py-2 px-3">Students</th>
+                      <th className="py-2 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.managerOverviews.map((m) => (
+                      <tr key={m._id} className="hover:bg-slate-50">
+                        <td className="py-2.5 pr-4">
+                          <Link to={`/managers/${m._id}`} className="font-semibold text-brand-900 hover:underline">
+                            {m.name}
+                          </Link>
+                          <p className="text-[10px] font-mono text-slate-400">{m.email}</p>
+                        </td>
+                        <td className="py-2.5 px-3">{m.universitiesCount}</td>
+                        <td className="py-2.5 px-3">{m.coachesCount}</td>
+                        <td className="py-2.5 px-3 font-semibold">{m.studentsCount}</td>
+                        <td className="py-2.5 px-3 capitalize">{m.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Recent Attendance Submissions Feed */}
           <div className="rounded-xl border border-brand-200 bg-white p-6 shadow-xs">

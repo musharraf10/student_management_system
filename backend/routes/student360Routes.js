@@ -1,9 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
+const { superAdminOnly } = require('../middleware/roleMiddleware');
 const { checkPermission, checkAnyPermission } = require('../middleware/permissionMiddleware');
 const { requireStudentAccess } = require('../middleware/tenantMiddleware');
 const ctrl = require('../controllers/student360/student360Controller');
+const rankingCtrl = require('../controllers/student360/rankingController');
 
 // All Student 360° endpoints require authentication
 router.use(protect);
@@ -67,5 +69,13 @@ router.delete('/shortlists/:id/students/:studentId', checkPermission('manageShor
 router.get('/reports/student/:studentId', checkPermission('exportStudent360Reports'), requireStudentAccess('studentId'), ctrl.exportStudent360Report);
 router.get('/reports/shortlist/:id', checkPermission('exportStudent360Reports'), ctrl.exportShortlistExcel);
 router.get('/reports/export', checkPermission('exportStudent360Reports'), ctrl.exportStudent360Cohort);
+
+// Student Performance Ranking (static routes BEFORE :studentId)
+router.get('/rankings/config', checkAnyPermission('viewRankings', 'viewStudent360', 'manageShortlists'), rankingCtrl.getRankingConfig);
+router.put('/rankings/config', superAdminOnly, rankingCtrl.updateRankingConfig);
+router.get('/rankings/history', checkAnyPermission('viewRankings', 'viewStudent360', 'manageShortlists'), rankingCtrl.getRankingHistory);
+router.post('/rankings/snapshots', superAdminOnly, rankingCtrl.createRankingSnapshot);
+router.get('/rankings', checkAnyPermission('viewRankings', 'viewStudent360', 'manageShortlists'), rankingCtrl.getStudentRankings);
+router.get('/rankings/:studentId', checkAnyPermission('viewRankings', 'viewStudent360', 'manageShortlists'), rankingCtrl.getStudentRankingDetail);
 
 module.exports = router;

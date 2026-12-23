@@ -25,6 +25,16 @@ export const coachService = {
     const response = await api.patch(`/coaches/${id}/permissions`, { permissions });
     return response.data;
   },
+
+  async getCoachAssignments(id) {
+    const response = await api.get(`/coaches/${id}/assignments`);
+    return response.data;
+  },
+
+  async updateCoachAssignments(id, payload) {
+    const response = await api.put(`/coaches/${id}/assignments`, payload);
+    return response.data;
+  },
 };
 
 export default coachService;

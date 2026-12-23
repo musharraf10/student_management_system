@@ -1,16 +1,19 @@
 const dashboardService = require('../services/dashboardService');
 const asyncHandler = require('../utils/asyncHandler');
+const { isSuperAdmin, isManager, hasUniversityAccess } = require('../middleware/tenantMiddleware');
 
 /**
- * @desc    Get dashboard metrics (Role-aware for Super Admin or Success Coach)
+ * @desc    Get dashboard metrics (Role-aware for Super Admin, Manager, or Success Coach)
  * @route   GET /api/dashboard/stats
  * @access  Private
  */
 const getDashboardStats = asyncHandler(async (req, res) => {
   let data;
 
-  if (req.user.role === 'super_admin') {
+  if (isSuperAdmin(req.user)) {
     data = await dashboardService.getSuperAdminMetrics(req.query);
+  } else if (isManager(req.user)) {
+    data = await dashboardService.getManagerMetrics(req.user, req.query);
   } else {
     data = await dashboardService.getCoachMetrics(req.user, req.query);
   }
@@ -25,18 +28,13 @@ const getDashboardStats = asyncHandler(async (req, res) => {
 /**
  * @desc    Get detailed university-specific dashboard metrics
  * @route   GET /api/dashboard/university/:id
- * @access  Private (Super Admin OR assigned Coach)
+ * @access  Private (Super Admin OR assigned Manager / Coach)
  */
 const getUniversityDashboard = asyncHandler(async (req, res) => {
-  // Coach data isolation
-  if (req.user.role === 'coach') {
-    const isAssigned = (req.user.assignedUniversities || []).some(
-      (u) => u.toString() === req.params.id
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this university');
-    }
+  // Data isolation for Manager and Coach
+  if (!isSuperAdmin(req.user) && !hasUniversityAccess(req.user, req.params.id)) {
+    res.status(403);
+    throw new Error('Access denied: You are not assigned to this university');
   }
 
   const data = await dashboardService.getUniversityDetailDashboard(

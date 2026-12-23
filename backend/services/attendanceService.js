@@ -598,7 +598,7 @@ const attendanceService = {
         continue;
       }
 
-      // Check Coach Section Assignment
+      // Check Manager / Coach Section Assignment
       if (userRole === 'coach') {
         const isAssigned = assignedSections.some(
           (s) => s.toString() === r.sectionId.toString()
@@ -608,6 +608,18 @@ const attendanceService = {
             opId,
             studentId: r.studentId,
             reason: 'Access denied: Coach is not assigned to this section',
+          });
+          continue;
+        }
+      } else if (userRole === 'manager' && assignedSections.length > 0) {
+        const isAssigned = assignedSections.some(
+          (s) => s.toString() === r.sectionId.toString()
+        );
+        if (!isAssigned) {
+          failedRecords.push({
+            opId,
+            studentId: r.studentId,
+            reason: 'Access denied: Manager is not assigned to this section',
           });
           continue;
         }
@@ -680,16 +692,16 @@ const attendanceService = {
           continue;
         }
 
-        // Validate coach university assignment too
+        // Validate manager / coach university assignment too
         if (
-          userRole === 'coach' &&
+          (userRole === 'coach' || userRole === 'manager') &&
           !assignedUniversities.some((u) => u.toString() === section.university.toString())
         ) {
           group.records.forEach((r) => {
             failedRecords.push({
               opId: r.opId,
               studentId: r.studentId,
-              reason: 'Access denied: Coach is not assigned to this university',
+              reason: 'Access denied: You are not assigned to this university',
             });
           });
           continue;

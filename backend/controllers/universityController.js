@@ -1,17 +1,18 @@
 const University = require('../models/University');
 const asyncHandler = require('../utils/asyncHandler');
 const { buildSafeSearchRegex } = require('../utils/security');
+const { isSuperAdmin, hasUniversityAccess } = require('../middleware/tenantMiddleware');
 
 /**
  * @desc    Get all universities (Role-isolated)
  * @route   GET /api/universities
- * @access  Private (Super Admin gets all; Coach gets assigned only)
+ * @access  Private (Super Admin gets all; Manager & Coach get assigned only)
  */
 const getUniversities = asyncHandler(async (req, res) => {
   let query = {};
 
-  // Success Coach can only access their assigned universities
-  if (req.user.role === 'coach') {
+  // Manager and Success Coach can only access their assigned universities
+  if (!isSuperAdmin(req.user)) {
     query._id = { $in: req.user.assignedUniversities || [] };
   }
 
@@ -50,15 +51,10 @@ const getUniversityById = asyncHandler(async (req, res) => {
     throw new Error('University not found');
   }
 
-  // Validate Success Coach data isolation
-  if (req.user.role === 'coach') {
-    const isAssigned = (req.user.assignedUniversities || []).some(
-      (uId) => uId.toString() === university._id.toString()
-    );
-    if (!isAssigned) {
-      res.status(403);
-      throw new Error('Access denied: You are not assigned to this university');
-    }
+  // Validate Manager & Success Coach data isolation
+  if (!isSuperAdmin(req.user) && !hasUniversityAccess(req.user, university._id)) {
+    res.status(403);
+    throw new Error('Access denied: You are not assigned to this university');
   }
 
   res.status(200).json({

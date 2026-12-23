@@ -1,6 +1,6 @@
 /**
  * Restrict route access to specific roles
- * @param  {...string} roles - Allowed roles (e.g., 'super_admin', 'coach')
+ * @param  {...string} roles - Allowed roles (e.g., 'super_admin', 'manager', 'coach')
  */
 const authorize = (...roles) => {
   return (req, res, next) => {
@@ -15,11 +15,17 @@ const authorize = (...roles) => {
 };
 
 /**
- * Convenience middleware for Zonal Manager (Super Admin) access only
+ * Convenience middleware for Super Admin access only
  */
 const superAdminOnly = authorize('super_admin');
+
+/**
+ * Convenience middleware for Super Admin or Manager access
+ */
+const adminOrManager = authorize('super_admin', 'manager');
 
 module.exports = {
   authorize,
   superAdminOnly,
+  adminOrManager,
 };

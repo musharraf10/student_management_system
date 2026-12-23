@@ -763,8 +763,8 @@ const getAssessments = asyncHandler(async (req, res) => {
     res,
   });
 
-  // For coaches without a specific section filter, show their assigned sections OR university-wide assessments
-  if (!isSuperAdmin(req.user) && !req.query.section) {
+  // For coaches or section-restricted managers without a specific section filter
+  if (!isSuperAdmin(req.user) && !req.query.section && (req.user.role !== 'manager' || (req.user.assignedSections || []).length > 0)) {
     query.$or = [
       { section: { $in: req.user.assignedSections || [] } },
       { section: null },
@@ -881,7 +881,7 @@ const getAssessmentById = asyncHandler(async (req, res) => {
   }
 
   const resultsQuery = { assessment: assessment._id };
-  if (!isSuperAdmin(req.user)) {
+  if (!isSuperAdmin(req.user) && (req.user.role !== 'manager' || (req.user.assignedSections || []).length > 0)) {
     resultsQuery.section = { $in: req.user.assignedSections || [] };
   }
   const results = await AssessmentResult.find(resultsQuery)
@@ -1368,7 +1368,9 @@ const getStudent360Trends = asyncHandler(async (req, res) => {
   const match = {};
   if (!isSuperAdmin(req.user)) {
     match.university = { $in: req.user.assignedUniversities || [] };
-    match.section = { $in: req.user.assignedSections || [] };
+    if (req.user.role !== 'manager' || (req.user.assignedSections || []).length > 0) {
+      match.section = { $in: req.user.assignedSections || [] };
+    }
   }
   if (req.query.university && isValidObjectId(req.query.university)) {
     assertUniversityAccess(req.user, req.query.university, res);
@@ -1781,7 +1783,9 @@ const getStudent360AuditLogs = asyncHandler(async (req, res) => {
   const filter = {};
   if (!isSuperAdmin(req.user)) {
     filter.university = { $in: req.user.assignedUniversities || [] };
-    filter.section = { $in: req.user.assignedSections || [] };
+    if (req.user.role !== 'manager' || (req.user.assignedSections || []).length > 0) {
+      filter.section = { $in: req.user.assignedSections || [] };
+    }
   }
   if (req.query.studentId && isValidObjectId(req.query.studentId)) {
     filter.student = req.query.studentId;

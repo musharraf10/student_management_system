@@ -5,20 +5,27 @@ const {
   getCoachById,
   createCoach,
   updateCoach,
+  getCoachAssignments,
+  updateCoachAssignments,
   updateCoachPermissions,
 } = require('../controllers/coachController');
 const { protect } = require('../middleware/authMiddleware');
-const { superAdminOnly } = require('../middleware/roleMiddleware');
+const { superAdminOnly, adminOrManager } = require('../middleware/roleMiddleware');
 
 router
   .route('/')
-  .get(protect, superAdminOnly, getCoaches)
-  .post(protect, superAdminOnly, createCoach);
+  .get(protect, adminOrManager, getCoaches)
+  .post(protect, adminOrManager, createCoach);
 
 router
   .route('/:id')
-  .get(protect, superAdminOnly, getCoachById)
-  .put(protect, superAdminOnly, updateCoach);
+  .get(protect, adminOrManager, getCoachById)
+  .put(protect, adminOrManager, updateCoach);
+
+router
+  .route('/:id/assignments')
+  .get(protect, adminOrManager, getCoachAssignments)
+  .put(protect, adminOrManager, updateCoachAssignments);
 
 router.patch('/:id/permissions', protect, superAdminOnly, updateCoachPermissions);
 

@@ -27,18 +27,41 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['super_admin', 'coach'],
+      enum: ['super_admin', 'manager', 'coach'],
       default: 'coach',
     },
     status: {
       type: String,
-      enum: ['active', 'inactive'],
+      enum: ['active', 'inactive', 'archived'],
       default: 'active',
     },
     phone: {
       type: String,
       trim: true,
       default: '',
+    },
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
+    archivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    managedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     assignedUniversities: [
       {
@@ -103,6 +126,41 @@ const userSchema = new mongoose.Schema(
         default: false,
       },
     },
+    // Manager-specific capability flags (Super Admin controls; defaults false)
+    managerPermissions: {
+      manageCoaches: {
+        type: Boolean,
+        default: false,
+      },
+      assignCoachSections: {
+        type: Boolean,
+        default: false,
+      },
+      manageStudents: {
+        type: Boolean,
+        default: false,
+      },
+      viewRankings: {
+        type: Boolean,
+        default: false,
+      },
+      exportReports: {
+        type: Boolean,
+        default: false,
+      },
+      viewBehavioralConcerns: {
+        type: Boolean,
+        default: false,
+      },
+      manageAssessments: {
+        type: Boolean,
+        default: false,
+      },
+      manageShortlists: {
+        type: Boolean,
+        default: false,
+      },
+    },
   },
   {
     timestamps: true,
@@ -111,6 +169,7 @@ const userSchema = new mongoose.Schema(
 
 userSchema.index({ role: 1, status: 1 });
 userSchema.index({ assignedUniversities: 1 });
+userSchema.index({ assignedSections: 1 });
 
 // Hash password before saving
 userSchema.pre('save', async function () {

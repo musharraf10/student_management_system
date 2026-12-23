@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import ErrorBoundary from '../components/common/ErrorBoundary';
 import {
   LayoutDashboard,
   Building2,
@@ -18,10 +19,15 @@ import {
   Sparkles,
   ClipboardCheck,
   ListChecks,
+  Shield,
+  Trophy,
+  Settings,
+  History,
+  ScrollText,
 } from 'lucide-react';
 
 export default function MainLayout() {
-  const { user, isSuperAdmin, logout, hasPermission } = useAuth();
+  const { user, isSuperAdmin, isManager, logout, hasPermission, hasManagerPermission } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -48,7 +54,7 @@ export default function MainLayout() {
     navigate('/login');
   };
 
-  // Super Admin Navigation
+  // Super Admin Navigation (Complete access to all platform modules)
   const superAdminNav = [
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
     { name: 'Universities', path: '/universities', icon: Building2 },
@@ -56,11 +62,40 @@ export default function MainLayout() {
     { name: 'Sections', path: '/sections', icon: Layers },
     { name: 'Success Coaches', path: '/coaches', icon: UserCheck },
     { name: 'Students', path: '/students', icon: GraduationCap },
+    { name: 'Attendance', path: '/attendance', icon: CalendarCheck },
     { name: 'Student 360°', path: '/student360', icon: Sparkles },
     { name: 'Assessments', path: '/student360/assessments', icon: ClipboardCheck },
-    { name: 'Shortlisting', path: '/student360/shortlists', icon: ListChecks },
-    { name: 'Attendance', path: '/attendance', icon: CalendarCheck },
+    { name: 'Student Rankings', path: '/student360/rankings', icon: Trophy },
+    { name: 'Ranking Settings', path: '/student360/rankings/settings', icon: Settings },
+    { name: 'Ranking History', path: '/student360/rankings/history', icon: History },
+    { name: 'Student Shortlists', path: '/student360/shortlists', icon: ListChecks },
     { name: 'Reports', path: '/reports', icon: FileSpreadsheet },
+    { name: 'Manager Management', path: '/managers', icon: Shield },
+    { name: 'Audit Logs', path: '/audit-logs', icon: ScrollText },
+  ];
+
+  // Manager Navigation (Strictly scoped to assigned universities & permissions)
+  const managerNav = [
+    { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+    { name: 'Sections', path: '/sections', icon: Layers },
+    ...(hasManagerPermission('manageCoaches') || hasManagerPermission('assignCoachSections')
+      ? [{ name: 'Success Coaches', path: '/coaches', icon: UserCheck }]
+      : []),
+    { name: 'Students', path: '/students', icon: GraduationCap },
+    { name: 'Student 360°', path: '/student360', icon: Sparkles },
+    ...(hasManagerPermission('viewRankings')
+      ? [{ name: 'Rankings', path: '/student360/rankings', icon: Trophy }]
+      : []),
+    ...(hasPermission('manageAssessments')
+      ? [{ name: 'Assessments', path: '/student360/assessments', icon: ClipboardCheck }]
+      : []),
+    ...(hasPermission('manageShortlists')
+      ? [{ name: 'Shortlisting', path: '/student360/shortlists', icon: ListChecks }]
+      : []),
+    { name: 'Attendance', path: '/attendance', icon: CalendarCheck },
+    ...(hasPermission('exportReports')
+      ? [{ name: 'Reports', path: '/reports', icon: FileSpreadsheet }]
+      : []),
   ];
 
   // Success Coach Navigation
@@ -95,6 +130,9 @@ export default function MainLayout() {
         location.pathname === '/student360/dashboard'
       );
     }
+    if (itemPath === '/student360/rankings') {
+      return location.pathname === '/student360/rankings';
+    }
     if (itemPath === '/universities') {
       return (
         location.pathname.startsWith('/universities/') &&
@@ -104,7 +142,7 @@ export default function MainLayout() {
     return location.pathname.startsWith(`${itemPath}/`);
   };
 
-  const navigation = isSuperAdmin ? superAdminNav : coachNav;
+  const navigation = isSuperAdmin ? superAdminNav : isManager ? managerNav : coachNav;
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-brand-50 text-slate-900 font-sans">
@@ -166,7 +204,7 @@ export default function MainLayout() {
                 {user?.name || 'User'}
               </p>
               <p className="truncate text-[11px] text-slate-500">
-                {isSuperAdmin ? 'Zonal Manager (Admin)' : 'Success Coach'}
+                {isSuperAdmin ? 'Super Admin' : isManager ? 'Manager' : 'Success Coach'}
               </p>
             </div>
             <button
@@ -288,10 +326,12 @@ export default function MainLayout() {
               className={`hidden sm:inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
                 isSuperAdmin
                   ? 'bg-brand-100 text-brand-800 border border-brand-200'
+                  : isManager
+                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
                   : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
               }`}
             >
-              {isSuperAdmin ? 'Zonal Manager' : 'Success Coach'}
+              {isSuperAdmin ? 'Super Admin' : isManager ? 'Manager' : 'Success Coach'}
             </span>
             <div className="hidden md:block text-xs text-slate-600 font-medium">
               {user?.email}
@@ -311,7 +351,9 @@ export default function MainLayout() {
         {/* Main Content Area: Independently scrollable, cleanly constrained */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl w-full">
-            <Outlet />
+            <ErrorBoundary resetKey={location.pathname}>
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </main>
       </div>

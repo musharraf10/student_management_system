@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import student360Service from '../../services/student360Service';
 import universityService from '../../services/universityService';
 import { ReadinessBadge } from '../../components/student360/SharedUI';
-import { ListChecks, Plus, Download, Trash2, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { ListChecks, Plus, Download, Trash2, Loader2, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 
 export default function ShortlistsPage() {
   const [shortlists, setShortlists] = useState([]);
@@ -140,7 +140,22 @@ export default function ShortlistsPage() {
         </p>
       </div>
 
-      {error && <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadShortlists}
+            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
       {success && <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800"><CheckCircle2 className="h-4 w-4 shrink-0" /><span>{success}</span></div>}
 
       <form onSubmit={handleCreate} className="rounded-xl border border-brand-200 bg-white p-5 shadow-xs space-y-3">
@@ -208,13 +223,17 @@ export default function ShortlistsPage() {
                   <p className="text-xs text-slate-400">No students added yet. Pick candidates below.</p>
                 ) : (
                   <div className="divide-y divide-slate-100 text-xs">
-                    {selected.entries.map((entry) => (
-                      <div key={entry._id} className="flex flex-wrap items-start justify-between gap-2 py-3">
+                    {selected.entries.map((entry, idx) => (
+                      <div key={entry._id || `entry-${idx}`} className="flex flex-wrap items-start justify-between gap-2 py-3">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            <Link to={`/student360/students/${entry.student?._id}`} className="font-bold text-brand-900 hover:underline">
-                              {entry.student?.name} ({entry.student?.rollNumber})
-                            </Link>
+                            {entry.student?._id ? (
+                              <Link to={`/student360/students/${entry.student._id}`} className="font-bold text-brand-900 hover:underline">
+                                {entry.student?.name || 'Student'} ({entry.student?.rollNumber || '—'})
+                              </Link>
+                            ) : (
+                              <span className="font-bold text-slate-600">Removed Student</span>
+                            )}
                             <ReadinessBadge tier={entry.snapshot?.readinessTier} />
                           </div>
                           {entry.match?.matchReasons?.length > 0 && (
